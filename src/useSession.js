@@ -1,0 +1,67 @@
+import { createContext, createElement, useContext, useEffect, useState } from "react";
+
+const SessionContext = createContext(null);
+
+export function SessionProvider({ children }) {
+  const session = useSessionLoader();
+  return createElement(SessionContext.Provider, { value: session }, children);
+}
+
+export function useSession() {
+  const session = useContext(SessionContext);
+  if (!session) throw new Error("SessionProvider is missing.");
+  return session;
+}
+
+function useSessionLoader() {
+  const [session, setSession] = useState({ status: "loading", username: null });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    fetch("/api/session", {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return { authenticated: false };
+        return response.json();
+      })
+      .then((data) => {
+        if (!active) return;
+        const username =
+          data && data.authenticated && typeof data.username === "string"
+            ? data.username
+            : null;
+        setSession({ status: "ready", username });
+      })
+      .catch((error) => {
+        if (!active || error?.name === "AbortError") return;
+        setSession({ status: "ready", username: null });
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
+
+  return session;
+}
+
+export function usePageMeta(title) {
+  useEffect(() => {
+    const previous = document.title;
+    document.title = title;
+    const robots = document.createElement("meta");
+    robots.name = "robots";
+    robots.content = "noindex";
+    document.head.append(robots);
+    return () => {
+      document.title = previous;
+      robots.remove();
+    };
+  }, [title]);
+}
