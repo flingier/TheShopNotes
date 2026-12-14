@@ -1,0 +1,65 @@
+# The Shop Notes
+
+Engineering and making notes for [The Shop Notes](https://theshopnotes.com). The site is a Vite + React app. `npm run build` writes static files to `dist`, and Vercel serves that folder. Sign-in is handled by Node.js functions in `api/`.
+
+## Scripts
+
+- `npm run dev` — site and login API locally
+- `npm run build` — production build
+- `npm test` — password, session, and login tests
+
+## Admin login
+
+The owner signs in at `/login`. `/admin` shows the signed-in name and a log-out button. Anyone who is not signed in is sent to `/login`.
+
+Set these environment variables in the Vercel project (**Settings → Environment Variables**) for Production. Add the same values to Preview if preview deployments should accept the login. Do not commit them. Changing a variable requires a new deployment before the functions see it.
+
+| Variable | Purpose |
+| --- | --- |
+| `ADMIN_USERNAME` | Sign-in name. Defaults to `admin` when unset. |
+| `ADMIN_PASSWORD_HASH` | scrypt hash of the admin password, from the script below. |
+| `SESSION_SECRET` | Secret used to sign the session cookie. At least 32 characters. |
+
+### Generate `ADMIN_PASSWORD_HASH`
+
+From the repo root, run:
+
+```bash
+node scripts/hash-password.mjs
+```
+
+Type the password at the prompt. The script prints one line and nothing else on standard output:
+
+```text
+scrypt$16384$8$1$<salt>$<key>
+```
+
+That whole line is the hash. It uses Node.js `crypto.scrypt` with cost `16384`, block size `8`, parallelization `1`, a random 16-byte salt, and a 32-byte key. Salt and key are base64url. Paste the line into `ADMIN_PASSWORD_HASH`.
+
+Passing the password as an argument also works. It can land in shell history, so the prompt is the better option:
+
+```bash
+node scripts/hash-password.mjs 'a long password'
+```
+
+### Generate `SESSION_SECRET`
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+### Local sign-in
+
+Create a gitignored `.env.local` in the repo root:
+
+```text
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD_HASH=scrypt$16384$8$1$...
+SESSION_SECRET=paste-the-secret-here
+```
+
+Leave the hash unquoted, or wrap the whole value in double quotes. The dev server reads this file without expanding `$`, which a shell would otherwise treat as variables. Then run `npm run dev` and open `/login`.
+
+The session cookie is named `sn_session`. It is `HttpOnly` and `SameSite=Lax`, lasts 7 days, and is also `Secure` on HTTPS. Vercel production and preview always set `Secure`. Plain `http://localhost` omits `Secure` so the browser will store the cookie during local development.
+
+A wrong username and a wrong password return the same message. After 5 failures from the same IP, further attempts are paused for 15 minutes. That counter lives in memory on each server instance; restarting `npm run dev` clears a local lockout. Logging out clears the cookie. Changing `SESSION_SECRET` or `ADMIN_PASSWORD_HASH` invalidates existing sessions.

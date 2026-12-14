@@ -459,6 +459,92 @@ h1 {
   color: var(--gold);
 }
 
+button.button {
+  cursor: pointer;
+}
+
+button.button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.auth-wrap {
+  padding-top: 36px;
+  padding-bottom: 64px;
+}
+
+.auth-sheet {
+  max-width: 640px;
+  margin-inline: auto;
+  padding: 48px 36px 40px 80px;
+  color-scheme: light;
+}
+
+.auth-sheet h1 {
+  font-size: clamp(3.2rem, 8vw, 5rem);
+}
+
+.auth-form {
+  display: grid;
+  gap: 16px;
+  margin-top: 28px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.field span {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.field input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid rgba(23, 32, 51, 0.35);
+  background: rgba(247, 243, 234, 0.92);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.field input:focus {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.field input:-webkit-autofill {
+  -webkit-text-fill-color: var(--ink);
+  box-shadow: 0 0 0 1000px #fbf8f1 inset;
+}
+
+.auth-form .button {
+  justify-self: start;
+  margin-top: 8px;
+}
+
+.form-error {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(122, 46, 29, 0.35);
+  background: rgba(122, 46, 29, 0.06);
+  color: #6e2a1b;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.03em;
+}
+
+.auth-sheet .summary {
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 860px) {
   .header-row,
   .footer-row {
@@ -478,7 +564,8 @@ h1 {
   }
 
   .hero,
-  .note {
+  .note,
+  .auth-sheet {
     padding-right: 22px;
   }
 
@@ -497,7 +584,8 @@ h1 {
   }
 
   .note,
-  .card {
+  .card,
+  .auth-sheet {
     padding: 28px 18px 22px 48px;
   }
 
