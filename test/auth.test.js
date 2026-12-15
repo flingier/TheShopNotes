@@ -336,7 +336,11 @@ describe("auth", { concurrency: false }, () => {
       headers: { Cookie: cookie },
     });
     assert.equal(session.status, 200);
-    assert.deepEqual(session.payload, { authenticated: true, username: "admin" });
+    assert.deepEqual(session.payload, {
+      authenticated: true,
+      username: "admin",
+      passwordStore: "unconfigured",
+    });
 
     const anonymous = await request({ path: "/api/session" });
     assert.equal(anonymous.status, 200);

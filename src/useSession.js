@@ -14,7 +14,7 @@ export function useSession() {
 }
 
 function useSessionLoader() {
-  const [session, setSession] = useState({ status: "loading", username: null });
+  const [session, setSession] = useState({ status: "loading", username: null, passwordStore: null });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,11 +35,13 @@ function useSessionLoader() {
           data && data.authenticated && typeof data.username === "string"
             ? data.username
             : null;
-        setSession({ status: "ready", username });
+        const passwordStore =
+          username && data.passwordStore === "unconfigured" ? "unconfigured" : username ? "ready" : null;
+        setSession({ status: "ready", username, passwordStore });
       })
       .catch((error) => {
         if (!active || error?.name === "AbortError") return;
-        setSession({ status: "ready", username: null });
+        setSession({ status: "ready", username: null, passwordStore: null });
       });
 
     return () => {
