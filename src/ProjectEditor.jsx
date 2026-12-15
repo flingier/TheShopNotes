@@ -491,11 +491,14 @@ function Editor({ id }) {
             />
           </div>
         ) : null}
-        {render.log ? <pre className="render-log">{render.log}</pre> : null}
+        {render.log && !project.youtubeMock ? <pre className="render-log">{render.log}</pre> : null}
         {project.youtubeMock ? (
-          <p className="hint">YouTube upload was mocked. Nothing was sent to the channel.</p>
+          <p className="hint" id="youtube-link">
+            YouTube upload was mocked. Nothing was sent to the channel.
+            {project.youtubeVideoId ? ` Reference ${project.youtubeVideoId}.` : ""}
+          </p>
         ) : null}
-        {project.youtubeUrl ? (
+        {!project.youtubeMock && project.youtubeUrl ? (
           <a id="youtube-link" className="text-link" href={project.youtubeUrl} target="_blank" rel="noopener noreferrer">
             {project.youtubeUrl}
           </a>

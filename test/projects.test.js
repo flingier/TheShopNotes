@@ -1,0 +1,473 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, request as httpRequest } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, beforeEach, describe, test } from "node:test";
+import login from "../api/login.js";
+import { handleMedia } from "../lib/media-http.js";
+import { handleProjects } from "../lib/project-http.js";
+import { buildRenderPlan } from "../lib/render-plan.js";
+import { createFileStore, setStoreForTests } from "../lib/store.js";
+import { handleLocalUpload, handleUploadRoute, handleWorkerOutput } from "../lib/upload-http.js";
+import { handleWorker } from "../lib/worker-http.js";
+import { hashPassword } from "../lib/password.js";
+import { blankRender } from "../lib/projects.js";
+
+const PASSWORD = "correct horse battery staple";
+const SECRET = "test-session-secret-should-be-long-enough";
+const WORKER = "worker-token-should-be-long-enough-ok";
+
+let passwordHash;
+let server;
+let port;
+let root;
+let storeFile;
+
+function request({ method = "GET", path = "/", headers = {}, body }) {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      { hostname: "127.0.0.1", port, method, path, headers },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const raw = Buffer.concat(chunks);
+          const type = String(res.headers["content-type"] || "");
+          let payload = null;
+          if (type.includes("json") && raw.length) payload = JSON.parse(raw.toString("utf8"));
+          resolve({ status: res.statusCode, headers: res.headers, payload, raw });
+        });
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+async function dispatch(req, res) {
+  const path = (req.url || "").split("?")[0];
+  if (path === "/api/login") return login(req, res);
+  if (path === "/api/upload") return handleUploadRoute(req, res);
+  if (path === "/api/local-upload") return handleLocalUpload(req, res);
+  if (path === "/api/worker") return handleWorker(req, res);
+  if (path === "/api/worker-output") return handleWorkerOutput(req, res);
+  if (path === "/api/media") return handleMedia(req, res);
+  if (path === "/api/projects") return handleProjects(req, res, []);
+  if (path.startsWith("/api/projects/")) {
+    return handleProjects(req, res, path.slice("/api/projects/".length).split("/").filter(Boolean));
+  }
+  res.writeHead(404);
+  res.end();
+}
+
+async function loginCookie() {
+  const signedIn = await request({
+    method: "POST",
+    path: "/api/login",
+    headers: { "Content-Type": "application/json", "X-Real-Ip": "203.0.113.40" },
+    body: JSON.stringify({ username: "admin", password: PASSWORD }),
+  });
+  assert.equal(signedIn.status, 200, signedIn.raw.toString());
+  const setCookie = signedIn.headers["set-cookie"];
+  const line = Array.isArray(setCookie) ? setCookie[0] : setCookie;
+  return line.split(";")[0];
+}
+
+describe("projects", { concurrency: false }, () => {
+  before(async () => {
+    passwordHash = await hashPassword(PASSWORD);
+    server = createServer((req, res) => {
+      Promise.resolve(dispatch(req, res)).catch((error) => {
+        if (!res.headersSent) {
+          res.writeHead(500);
+          res.end(error instanceof Error ? error.message : "error");
+        }
+      });
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    port = server.address().port;
+  });
+
+  after(() => {
+    rmSync(root, { recursive: true, force: true });
+    return new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  });
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "shop-notes-projects-"));
+    storeFile = join(root, "projects.json");
+    setStoreForTests(createFileStore(storeFile));
+    process.env.ADMIN_USERNAME = "admin";
+    process.env.ADMIN_PASSWORD_HASH = passwordHash;
+    process.env.SESSION_SECRET = SECRET;
+    process.env.WORKER_TOKEN = WORKER;
+    process.env.LOCAL_BLOB_DIR = join(root, "blobs");
+    process.env.DATABASE_URL = "";
+    process.env.POSTGRES_URL = "";
+    process.env.BLOB_READ_WRITE_TOKEN = "";
+    process.env.BLOB_STORE_ID = "";
+    process.env.VERCEL = "";
+    delete process.env.VERCEL_ENV;
+  });
+
+  test("a render plan is intro, optional title cards, step videos, then ending", () => {
+    const missing = buildRenderPlan({ intro: null, ending: null, steps: [{ video: null }] });
+    assert.equal(missing.ok, false);
+    assert.match(missing.missing.join(", "), /intro/);
+    assert.match(missing.missing.join(", "), /ending/);
+
+    const plan = buildRenderPlan({
+      intro: { pathname: "projects/p/intro/a.mp4" },
+      ending: { pathname: "projects/p/ending/c.mp4" },
+      steps: [
+        { title: "Wings", subtitle: "First cut", video: { pathname: "projects/p/step/b.mp4" } },
+        { title: "", subtitle: "", video: { pathname: "projects/p/step/d.mp4" } },
+      ],
+    });
+    assert.equal(plan.ok, true);
+    assert.deepEqual(
+      plan.segments.map((segment) => segment.type),
+      ["video", "title", "video", "video", "video"],
+    );
+    assert.equal(plan.segments[1].title, "Wings");
+    assert.equal(blankRender().status, "idle");
+  });
+
+  test("private projects stay off the public list and anonymous edits are refused", async () => {
+    const cookie = await loginCookie();
+    const created = await request({
+      method: "POST",
+      path: "/api/projects",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ title: "Floats", description: "A hull", visibility: "private" }),
+    });
+    assert.equal(created.status, 201);
+    const id = created.payload.project.id;
+
+    const hidden = await request({ path: "/api/projects" });
+    assert.equal(hidden.status, 200);
+    assert.deepEqual(hidden.payload.projects, []);
+    const missing = await request({ path: `/api/projects/${id}` });
+    assert.equal(missing.status, 404);
+
+    const visible = await request({ path: `/api/projects/${id}`, headers: { Cookie: cookie } });
+    assert.equal(visible.status, 200);
+    assert.equal(visible.payload.project.visibility, "private");
+
+    const refused = await request({
+      method: "PATCH",
+      path: `/api/projects/${id}`,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visibility: "public" }),
+    });
+    assert.equal(refused.status, 401);
+
+    const opened = await request({
+      method: "PATCH",
+      path: `/api/projects/${id}`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ visibility: "public", description: "A hull in the water" }),
+    });
+    assert.equal(opened.status, 200);
+    const listed = await request({ path: "/api/projects" });
+    assert.equal(listed.payload.projects.length, 1);
+    assert.equal(listed.payload.projects[0].title, "Floats");
+    assert.equal(listed.payload.projects[0].intro, undefined);
+  });
+
+  test("steps can be added, reordered, and removed", async () => {
+    const cookie = await loginCookie();
+    const created = await request({
+      method: "POST",
+      path: "/api/projects",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ title: "Drives", visibility: "public" }),
+    });
+    const id = created.payload.project.id;
+    const first = await request({
+      method: "POST",
+      path: `/api/projects/${id}/steps`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ title: "Frame", subtitle: "Tube" }),
+    });
+    const second = await request({
+      method: "POST",
+      path: `/api/projects/${id}/steps`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ title: "Wheels" }),
+    });
+    const steps = second.payload.project.steps;
+    assert.deepEqual(
+      steps.map((step) => step.title),
+      ["Frame", "Wheels"],
+    );
+    const reversed = await request({
+      method: "POST",
+      path: `/api/projects/${id}/reorder`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ ids: [steps[1].id, steps[0].id] }),
+    });
+    assert.deepEqual(
+      reversed.payload.project.steps.map((step) => step.title),
+      ["Wheels", "Frame"],
+    );
+    const removed = await request({
+      method: "DELETE",
+      path: `/api/projects/${id}/steps/${steps[1].id}`,
+      headers: { Cookie: cookie },
+    });
+    assert.deepEqual(
+      removed.payload.project.steps.map((step) => step.title),
+      ["Frame"],
+    );
+    assert.equal(first.status, 201);
+  });
+
+  test("uploads, render queue, and worker reports stay behind their own credentials", async () => {
+    const cookie = await loginCookie();
+    const created = await request({
+      method: "POST",
+      path: "/api/projects",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ title: "Flies", visibility: "private" }),
+    });
+    const id = created.payload.project.id;
+    const step = await request({
+      method: "POST",
+      path: `/api/projects/${id}/steps`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ title: "Ribs", subtitle: "Balsa" }),
+    });
+    const stepId = step.payload.project.steps[0].id;
+
+    const blocked = await request({ path: "/api/upload" });
+    assert.equal(blocked.status, 401);
+    const mode = await request({ path: "/api/upload", headers: { Cookie: cookie } });
+    assert.deepEqual(mode.payload, { mode: "local" });
+
+    async function upload(role) {
+      const ticket = await request({
+        method: "POST",
+        path: "/api/upload",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          projectId: id,
+          role,
+          filename: `${role}.mp4`,
+          contentType: "video/mp4",
+          size: 4,
+        }),
+      });
+      assert.equal(ticket.status, 200, ticket.raw.toString());
+      const put = await request({
+        method: "PUT",
+        path: "/api/local-upload",
+        headers: {
+          Authorization: `Bearer ${ticket.payload.token}`,
+          "Content-Type": "video/mp4",
+          "Content-Length": "4",
+        },
+        body: Buffer.from("clip"),
+      });
+      assert.equal(put.status, 200, put.raw.toString());
+      return {
+        pathname: ticket.payload.pathname,
+        filename: `${role}.mp4`,
+        contentType: "video/mp4",
+        size: 4,
+      };
+    }
+
+    const intro = await upload("intro");
+    const ending = await upload("ending");
+    const video = await upload("step");
+    const saved = await request({
+      method: "PATCH",
+      path: `/api/projects/${id}`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ intro, ending }),
+    });
+    assert.equal(saved.status, 200, saved.raw.toString());
+    const withStep = await request({
+      method: "PATCH",
+      path: `/api/projects/${id}/steps/${stepId}`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ video }),
+    });
+    assert.equal(withStep.payload.project.steps[0].video.filename, "step.mp4");
+
+    const early = await request({
+      method: "POST",
+      path: `/api/projects/${id}/render`,
+      headers: { Cookie: cookie },
+    });
+    assert.equal(early.status, 200);
+
+    const stranger = await request({
+      method: "POST",
+      path: "/api/worker",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer nope" },
+      body: JSON.stringify({ action: "claim" }),
+    });
+    assert.equal(stranger.status, 401);
+
+    const claim = await request({
+      method: "POST",
+      path: "/api/worker",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${WORKER}` },
+      body: JSON.stringify({ action: "claim" }),
+    });
+    assert.equal(claim.payload.job.kind, "render");
+    assert.deepEqual(
+      claim.payload.job.segments.map((segment) => segment.type),
+      ["video", "title", "video", "video"],
+    );
+    const again = await request({
+      method: "POST",
+      path: "/api/worker",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${WORKER}` },
+      body: JSON.stringify({ action: "claim" }),
+    });
+    assert.equal(again.payload.job, null);
+
+    const output = await request({
+      method: "PUT",
+      path: `/api/worker-output?projectId=${id}&jobId=${claim.payload.job.jobId}`,
+      headers: { Authorization: `Bearer ${WORKER}`, "Content-Type": "video/mp4" },
+      body: Buffer.from("render-bytes"),
+    });
+    assert.equal(output.status, 200, output.raw.toString());
+    const reported = await request({
+      method: "POST",
+      path: "/api/worker",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${WORKER}` },
+      body: JSON.stringify({
+        action: "report",
+        kind: "render",
+        projectId: id,
+        jobId: claim.payload.job.jobId,
+        status: "preview",
+        outputPathname: output.payload.pathname,
+        log: "ok",
+      }),
+    });
+    assert.equal(reported.payload.ok, true);
+
+    const media = await request({
+      path: `/api/media?pathname=${encodeURIComponent(output.payload.pathname)}`,
+      headers: { Cookie: cookie, Range: "bytes=0-3" },
+    });
+    assert.equal(media.status, 206);
+    assert.equal(media.raw.toString(), "rend");
+    const locked = await request({
+      path: `/api/media?pathname=${encodeURIComponent(output.payload.pathname)}`,
+    });
+    assert.equal(locked.status, 401);
+
+    const changed = await request({
+      method: "PATCH",
+      path: `/api/projects/${id}/steps/${stepId}`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ title: "Ribs revised" }),
+    });
+    assert.equal(changed.payload.project.render.stale, true);
+    const blockedPublish = await request({
+      method: "POST",
+      path: `/api/projects/${id}/publish`,
+      headers: { Cookie: cookie },
+    });
+    assert.equal(blockedPublish.status, 409);
+
+    const fresh = JSON.parse(readFileSync(storeFile, "utf8"));
+    fresh[0].render.stale = false;
+    fresh[0].render.status = "preview";
+    writeFileSync(storeFile, JSON.stringify(fresh));
+    const approved = await request({
+      method: "POST",
+      path: `/api/projects/${id}/publish`,
+      headers: { Cookie: cookie },
+    });
+    assert.equal(approved.payload.project.render.status, "publishing");
+    const publishJob = await request({
+      method: "POST",
+      path: "/api/worker",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${WORKER}` },
+      body: JSON.stringify({ action: "claim" }),
+    });
+    assert.equal(publishJob.payload.job.kind, "publish");
+    const published = await request({
+      method: "POST",
+      path: "/api/worker",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${WORKER}` },
+      body: JSON.stringify({
+        action: "report",
+        kind: "publish",
+        projectId: id,
+        jobId: publishJob.payload.job.jobId,
+        status: "published",
+        youtubeVideoId: "mockabc123",
+        youtubeMock: true,
+      }),
+    });
+    assert.equal(published.payload.ok, true);
+    const adminView = await request({ path: `/api/projects/${id}`, headers: { Cookie: cookie } });
+    assert.equal(adminView.payload.project.youtubeMock, true);
+    assert.equal(adminView.payload.project.youtubeUrl, "https://www.youtube.com/watch?v=mockabc123");
+    const publicView = await request({
+      method: "PATCH",
+      path: `/api/projects/${id}`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ visibility: "public" }),
+    });
+    assert.equal(publicView.status, 200);
+    const anon = await request({ path: `/api/projects/${id}` });
+    assert.equal(anon.payload.project.youtubeVideoId, null);
+    assert.equal(anon.payload.project.published, false);
+
+    const deleted = await request({
+      method: "DELETE",
+      path: `/api/projects/${id}`,
+      headers: { Cookie: cookie },
+    });
+    assert.equal(deleted.status, 200);
+    const gone = await request({ path: `/api/projects/${id}`, headers: { Cookie: cookie } });
+    assert.equal(gone.status, 404);
+  });
+
+  test("the worker keeps polling when nothing is queued", async () => {
+    const child = spawn(process.execPath, ["worker/index.mjs"], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        SITE_URL: `http://127.0.0.1:${port}`,
+        WORKER_TOKEN: WORKER,
+        YOUTUBE_MOCK: "1",
+        POLL_INTERVAL_MS: "400",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      output += chunk;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(child.exitCode, null, output);
+    child.kill("SIGTERM");
+    await new Promise((resolve) => child.once("exit", resolve));
+  });
+
+  test("client source does not mention worker or blob secrets", () => {
+    const combined = readdirSync("src")
+      .map((name) => readFileSync(join("src", name), "utf8"))
+      .join("\n");
+    assert.equal(combined.includes("WORKER_TOKEN"), false);
+    assert.equal(combined.includes("BLOB_READ_WRITE_TOKEN"), false);
+    assert.equal(combined.includes("YOUTUBE_REFRESH_TOKEN"), false);
+    assert.equal(combined.includes("YOUTUBE_CLIENT_SECRET"), false);
+  });
+});

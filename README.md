@@ -4,9 +4,11 @@ Engineering and making notes for [The Shop Notes](https://theshopnotes.com). The
 
 ## Scripts
 
-- `npm run dev` — site and login API locally
+- `npm run dev` — site and API locally
 - `npm run build` — production build
-- `npm test` — password, session, login, and hash-page tests
+- `npm test` — login, projects, render, and hash-page tests
+- `npm run worker` — poll for render jobs (home server)
+- `npm run youtube-oauth` — one-time YouTube refresh token
 
 ## Admin login
 
@@ -65,3 +67,125 @@ Leave the hash unquoted, or wrap the whole value in double quotes. The dev serve
 The session cookie is named `sn_session`. It is `HttpOnly` and `SameSite=Lax`, lasts 7 days, and is also `Secure` on HTTPS. Vercel production and preview always set `Secure`. Plain `http://localhost` omits `Secure` so the browser will store the cookie during local development.
 
 A wrong username and a wrong password return the same message. After 5 failures from the same IP, further attempts are paused for 15 minutes. That counter lives in memory on each server instance; restarting `npm run dev` clears a local lockout. Logging out clears the cookie. Changing `SESSION_SECRET` or `ADMIN_PASSWORD_HASH` invalidates existing sessions.
+
+## Projects
+
+`/projects` lists public projects. A private project is returned only to a signed-in admin. `/admin` creates projects. `/admin/projects/<id>` edits the title, description, visibility, intro video, ending video, and ordered steps.
+
+Each step can have a title and a subtitle. Those become a generated title card. A step with no title and no subtitle is just its video. The render is intro, then each step (title card when present, then the step video), then the ending. ffmpeg scales every piece to 1920×1080, 30 fps, stereo AAC at 48 kHz, so mixed phone and camera files can be joined.
+
+The owner clicks **Render final video**, previews the cut on the project, then **Approve & publish**. The home-server worker uploads that file to the YouTube channel. The YouTube id and URL are stored on the project. The public page embeds the video after a real upload. A mocked upload is shown to the admin and is not embedded publicly.
+
+### What to provision
+
+Two Vercel stores, both attached to the `the-shop-notes` project so the env vars arrive on their own:
+
+1. **Neon Postgres** (Marketplace). The site stores projects as JSON documents. It reads `DATABASE_URL`, then `POSTGRES_URL`.
+2. **Vercel Blob**, preferably a **private** store (`vercel blob create-store shop-notes-video --access private`, or the dashboard). Public stores also work; set `BLOB_ACCESS` to match the store. A private store does not hand out permanent public URLs. The site redirects a signed-in admin, or the worker, to a short-lived URL instead of streaming the file through a function.
+
+Local `npm run dev` does not need either store. It writes `./.data/projects.json` and `./.data/blobs/`. Those paths are gitignored. On Vercel, a missing database returns “Projects storage is not configured.” A missing Blob token returns “Blob storage is not configured.” when an upload is requested.
+
+### Environment variables on Vercel
+
+Set these for Production. Add the same values to Preview if preview deployments should accept login and renders. Do not commit them. Redeploy after changing them.
+
+| Variable | Purpose |
+| --- | --- |
+| `ADMIN_USERNAME` | Sign-in name. Defaults to `admin` when unset. |
+| `ADMIN_PASSWORD_HASH` | scrypt hash from `scripts/hash-password.mjs`. |
+| `SESSION_SECRET` | Signs the session cookie and local upload tickets. At least 32 characters. |
+| `DATABASE_URL` | Neon connection string. `POSTGRES_URL` is accepted if `DATABASE_URL` is empty. Injected by the Neon integration. |
+| `BLOB_READ_WRITE_TOKEN` | Blob read/write token. On Vercel a connected store can use `BLOB_STORE_ID` with OIDC instead. |
+| `BLOB_ACCESS` | `private` or `public`. Must match the store. Defaults to `public`. |
+| `WORKER_TOKEN` | Shared secret for the render worker. At least 32 characters. The same value goes on the home server. |
+| `RENDER_STALE_MS` | Optional. How long a claimed job may sit before another poll can take it. Default 30 minutes. |
+
+Generate `WORKER_TOKEN` the same way as `SESSION_SECRET`:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+### Local project editing
+
+Add the worker token to `.env.local` next to the login variables:
+
+```text
+WORKER_TOKEN=paste-a-long-random-value
+```
+
+`npm run dev` then sign in at `/login`. Create a project, add the intro, one or more steps, and the ending. The browser uploads each file straight to local disk (or to Blob, when `BLOB_READ_WRITE_TOKEN` is set) using a short-lived token from `POST /api/upload`. The video bytes do not pass through the JSON API.
+
+### Render worker on the home server
+
+Rendering does not run on Vercel. The worker runs on the owner's Linux machine at `192.168.3.209`. It only makes outbound connections: it polls `https://theshopnotes.com`, downloads sources, uploads the finished file to Blob, and calls the YouTube API. Do not open an inbound port for it.
+
+Install Node.js 22, ffmpeg, and DejaVu fonts, then clone the repo:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y nodejs ffmpeg fonts-dejavu-core
+sudo mkdir -p /opt/the-shop-notes
+sudo git clone https://github.com/flingier/TheShopNotes.git /opt/the-shop-notes
+sudo chown -R "$USER" /opt/the-shop-notes
+cd /opt/the-shop-notes
+npm ci
+```
+
+If the distro Node is older than 20, install Node 22 from NodeSource or use the Docker image below instead.
+
+Copy `worker/env.example` to `/etc/shop-notes-worker.env` and fill it in. `chmod 600` that file. `SITE_URL` is `https://theshopnotes.com`. `WORKER_TOKEN` matches Vercel. `BLOB_READ_WRITE_TOKEN` and `BLOB_ACCESS` match the store. Leave `YOUTUBE_MOCK` unset on the real server.
+
+Install the service:
+
+```bash
+sudo cp worker/shop-notes-render.service /etc/systemd/system/shop-notes-render.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now shop-notes-render.service
+sudo systemctl status shop-notes-render.service
+journalctl -u shop-notes-render.service -f
+```
+
+The unit waits up to 6 hours on stop so a render can finish. Logs go to the journal. A job left in `rendering` or `publishing` for `RENDER_STALE_MS` can be claimed again after a crash.
+
+Docker, from the repo root, is the same process:
+
+```bash
+docker build -f worker/Dockerfile -t shop-notes-render .
+docker run -d --name shop-notes-render --env-file /etc/shop-notes-worker.env --restart unless-stopped shop-notes-render
+```
+
+The image includes ffmpeg and DejaVu. The container has no published ports.
+
+#### YouTube OAuth
+
+In Google Cloud, create a project, enable **YouTube Data API v3**, and create an OAuth client. Use a Web or Desktop client whose authorized redirect URI is `http://127.0.0.1:8765/callback`. On the consent screen, add the Google account that owns `@TheShopNotes` as a test user while the app is in testing.
+
+On the home server, with `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` already in the environment:
+
+```bash
+cd /opt/the-shop-notes
+npm run youtube-oauth
+```
+
+Open the printed URL on a machine that can reach `127.0.0.1:8765` (the home server itself, or an SSH tunnel). Sign in as the channel owner and accept the upload scope. The script writes `worker/youtube-token.json` and prints the refresh token. Put that value in `YOUTUBE_REFRESH_TOKEN`. Do not commit the json file.
+
+`YOUTUBE_PRIVACY_STATUS` defaults to `public`. `YOUTUBE_CATEGORY_ID` defaults to `28` (Science & Technology). An unverified Google Cloud project is forced to upload as **private** until Google finishes a YouTube API audit, even when this worker asks for public. When that happens, the video id is still saved and the public page embeds it, but the watch page stays private until you flip it in YouTube Studio.
+
+A laptop dry run sets `YOUTUBE_MOCK=1`. The worker then records a fake video id and does not call Google.
+
+#### Prove a render on the laptop
+
+With ffmpeg installed and the dev server running:
+
+```bash
+npm run dev
+```
+
+In another shell, from the repo root, with the same `WORKER_TOKEN` and `YOUTUBE_MOCK=1`:
+
+```bash
+SITE_URL=http://127.0.0.1:5173 WORKER_TOKEN=the-same-token YOUTUBE_MOCK=1 npm run worker
+```
+
+Create a project in the browser, upload a short intro, a step, and an ending, then click **Render final video**. The worker downloads the files from the dev server, writes a 1920×1080 preview, and the editor plays it. **Approve & publish** stores a mock YouTube id. `npm test` does this with generated clips.

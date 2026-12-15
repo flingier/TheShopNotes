@@ -840,6 +840,16 @@ button.button:disabled {
   white-space: pre-wrap;
 }
 
+.link-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+}
+
+.link-row .text-link {
+  margin-top: 18px;
+}
+
 .waiting-on-navy,
 .banner {
   color: var(--cream);

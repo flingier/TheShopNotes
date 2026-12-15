@@ -128,16 +128,18 @@ export function ProjectPage({ id }) {
             ) : (
               <p className="hint">The finished video is not on YouTube yet.</p>
             )}
-            {project.youtubeUrl ? (
-              <a className="text-link" href={project.youtubeUrl} target="_blank" rel="noopener noreferrer">
-                Open on YouTube
-              </a>
-            ) : null}
-            {session.username ? (
-              <a className="text-link" href={`/admin/projects/${project.id}`}>
-                Edit
-              </a>
-            ) : null}
+            <div className="link-row">
+              {project.published && project.youtubeUrl ? (
+                <a className="text-link" href={project.youtubeUrl} target="_blank" rel="noopener noreferrer">
+                  Open on YouTube
+                </a>
+              ) : null}
+              {session.username ? (
+                <a className="text-link" href={`/admin/projects/${project.id}`}>
+                  Edit
+                </a>
+              ) : null}
+            </div>
           </article>
         </section>
       )}

@@ -152,9 +152,7 @@ async function runPublish(job) {
       status: "published",
       youtubeVideoId: published.videoId,
       youtubeMock: published.mock,
-      log: published.mock
-        ? "YouTube upload was mocked. Nothing was sent to the channel."
-        : "Uploaded to YouTube.",
+      log: published.mock ? "Dry run completed." : "Uploaded to YouTube.",
     });
     console.log(`[render] published ${job.projectId}${published.mock ? " (mock)" : ""}`);
   } finally {
@@ -187,8 +185,7 @@ async function tick() {
 
 function sleep(ms) {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    timer.unref?.();
+    setTimeout(resolve, ms);
   });
 }
 
