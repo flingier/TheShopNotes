@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { chooseBenchCards } from "./bench-cards.js";
 import { benchProjects, channel, notes } from "./notes.js";
 import Shell from "./Shell.jsx";
 import { useSession } from "./useSession.js";
@@ -12,7 +13,7 @@ const STATUS_LABEL = {
 
 function BenchCards() {
   const session = useSession();
-  const [cards, setCards] = useState(null);
+  const [cards, setCards] = useState(benchProjects);
   const [live, setLive] = useState(false);
 
   useEffect(() => {
@@ -23,18 +24,19 @@ function BenchCards() {
         return response.json();
       })
       .then((data) => {
-        setCards(Array.isArray(data.projects) ? data.projects : []);
-        setLive(true);
+        const next = chooseBenchCards(data && data.projects);
+        setCards(next.cards);
+        setLive(next.live);
       })
       .catch((error) => {
         if (error?.name === "AbortError") return;
-        setCards(benchProjects);
-        setLive(false);
+        const next = chooseBenchCards(null);
+        setCards(next.cards);
+        setLive(next.live);
       });
     return () => controller.abort();
   }, []);
 
-  if (!cards) return null;
   const items = cards;
   return (
     <ul className="bench">
