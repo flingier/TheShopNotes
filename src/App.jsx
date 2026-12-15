@@ -1,6 +1,7 @@
 import Admin from "./Admin.jsx";
 import Home from "./Home.jsx";
 import Login from "./Login.jsx";
+import PasswordHash from "./PasswordHash.jsx";
 import Shell from "./Shell.jsx";
 import { SessionProvider } from "./useSession.js";
 
@@ -29,6 +30,7 @@ function Routes() {
   const path = pagePath();
   if (path === "/login") return <Login />;
   if (path === "/admin") return <Admin />;
+  if (path === "/password-hash") return <PasswordHash />;
   if (path === "/") return <Home />;
   return <NotFound />;
 }

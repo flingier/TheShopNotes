@@ -6,7 +6,7 @@ Engineering and making notes for [The Shop Notes](https://theshopnotes.com). The
 
 - `npm run dev` — site and login API locally
 - `npm run build` — production build
-- `npm test` — password, session, and login tests
+- `npm test` — password, session, login, and hash-page tests
 
 ## Admin login
 
@@ -41,6 +41,8 @@ Passing the password as an argument also works. It can land in shell history, so
 ```bash
 node scripts/hash-password.mjs 'a long password'
 ```
+
+If a password manager can only fill the new password on this site, open `/password-hash`. That page is not linked from the navigation. The username field is there so the manager can fill the form; the server ignores it. Choose **Generate hash**, then copy the hash into `ADMIN_PASSWORD_HASH`. The page does not read or change the current login. Passwords shorter than 12 characters, or longer than 256, are rejected. Requests are limited per IP with the same window as sign-in, on a separate counter, so hashing cannot lock someone out of `/login`.
 
 ### Generate `SESSION_SECRET`
 
