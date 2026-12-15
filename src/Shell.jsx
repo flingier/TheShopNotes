@@ -10,11 +10,12 @@ export default function Shell({ children, skip = "Skip to the notes" }) {
   const session = useSession();
   const path = pagePath();
   const onHome = path === "/";
+  const onProjects = path === "/projects" || path.startsWith("/projects/");
+  const onAdmin = path === "/admin" || path.startsWith("/admin/");
   const loggedIn = session.status === "ready" && Boolean(session.username);
   const authHref = loggedIn ? "/admin" : "/login";
   const authLabel = loggedIn ? "Admin" : "Log in";
-  const authCurrent =
-    (path === "/login" && !loggedIn) || (path === "/admin" && loggedIn);
+  const authCurrent = (path === "/login" && !loggedIn) || (onAdmin && loggedIn);
 
   return (
     <>
@@ -33,6 +34,9 @@ export default function Shell({ children, skip = "Skip to the notes" }) {
           <nav className="nav" aria-label="Page">
             <a href={onHome ? "#intro" : "/#intro"}>Notes</a>
             <a href={onHome ? "#bench" : "/#bench"}>The bench</a>
+            <a href="/projects" aria-current={onProjects ? "page" : undefined}>
+              Projects
+            </a>
             <a href={authHref} aria-current={authCurrent ? "page" : undefined}>
               {authLabel}
             </a>
