@@ -1,0 +1,17 @@
+[Unit]
+Description=The Shop Notes render worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/the-shop-notes
+EnvironmentFile=/etc/shop-notes-worker.env
+ExecStart=/usr/bin/node /opt/the-shop-notes/worker/index.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=6h
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
