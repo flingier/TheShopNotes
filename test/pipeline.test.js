@@ -116,6 +116,7 @@ test("worker renders a mixed project and a mock publish can be previewed", { tim
     WORKER_TOKEN: WORKER,
     DATA_DIR: join(root, "data"),
     LOCAL_BLOB_DIR: join(root, "blobs"),
+    PASSWORD_STORE_FILE: join(root, "admin-password.json"),
     DATABASE_URL: "",
     POSTGRES_URL: "",
     BLOB_READ_WRITE_TOKEN: "",

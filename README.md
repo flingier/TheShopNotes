@@ -6,7 +6,7 @@ Engineering and making notes for [The Shop Notes](https://theshopnotes.com). The
 
 - `npm run dev` — site and API locally
 - `npm run build` — production build
-- `npm test` — login, projects, render, and hash-page tests
+- `npm test` — login, password change, projects, render, and hash-page tests
 - `npm run worker` — poll for render jobs (home server)
 - `npm run youtube-oauth` — one-time YouTube refresh token
 
@@ -14,12 +14,12 @@ Engineering and making notes for [The Shop Notes](https://theshopnotes.com). The
 
 The owner signs in at `/login`. `/admin` shows the signed-in name and a log-out button. Anyone who is not signed in is sent to `/login`.
 
-Set these environment variables in the Vercel project (**Settings → Environment Variables**) for Production. Add the same values to Preview if preview deployments should accept the login. Do not commit them. Changing a variable requires a new deployment before the functions see it.
+Set these environment variables in the Vercel project (**Settings → Environment Variables**) for Production. Add the same values to Preview if preview deployments should accept the login. Do not commit them. Changing a variable requires a new deployment before the functions see it. A password saved from Profile is stored outside `ADMIN_PASSWORD_HASH` and applies on the next sign-in without a redeploy.
 
 | Variable | Purpose |
 | --- | --- |
 | `ADMIN_USERNAME` | Sign-in name. Defaults to `admin` when unset. |
-| `ADMIN_PASSWORD_HASH` | scrypt hash of the admin password, from the script below. |
+| `ADMIN_PASSWORD_HASH` | scrypt hash of the admin password, from the script below. Login uses this until Profile saves a replacement. |
 | `SESSION_SECRET` | Secret used to sign the session cookie. At least 32 characters. |
 
 ### Generate `ADMIN_PASSWORD_HASH`
@@ -66,7 +66,23 @@ Leave the hash unquoted, or wrap the whole value in double quotes. The dev serve
 
 The session cookie is named `sn_session`. It is `HttpOnly` and `SameSite=Lax`, lasts 7 days, and is also `Secure` on HTTPS. Vercel production and preview always set `Secure`. Plain `http://localhost` omits `Secure` so the browser will store the cookie during local development.
 
-A wrong username and a wrong password return the same message. After 5 failures from the same IP, further attempts are paused for 15 minutes. That counter lives in memory on each server instance; restarting `npm run dev` clears a local lockout. Logging out clears the cookie. Changing `SESSION_SECRET` or `ADMIN_PASSWORD_HASH` invalidates existing sessions.
+A wrong username and a wrong password return the same message. After 5 failures from the same IP, further attempts are paused for 15 minutes. That counter lives in memory on each server instance; restarting `npm run dev` clears a local lockout. Logging out clears the cookie. Changing `SESSION_SECRET` or the effective password hash invalidates other sessions. The browser that saved a new password receives a fresh cookie and stays signed in.
+
+### Change the password
+
+Signed-in pages show an **Admin** menu. It lists **Projects** (the project desk at `/admin`) and **Profile**. The menu is not rendered while logged out. The public **Projects** link stays in the navigation for everyone. Log out remains on `/admin`.
+
+Profile opens a change-password dialog with the current password, the new password, and a confirmation. The new password must be at least 8 characters and at most 256, and the two new fields must match. The current password is checked with the same scrypt verify as sign-in. Five wrong current passwords from one IP pause `/api/change-password` for 15 minutes. That counter is separate from sign-in and from `/password-hash`, so a lockout on one route does not lock the others. The route requires the session cookie and the same origin check as login.
+
+Only the scrypt hash is stored. The plaintext password is never written, logged, or returned.
+
+On Vercel the hash is a private Blob at `auth/admin-password.json`, in the same store as the project videos. Login reads it with caching disabled, so the new password works immediately. The store is the one selected by `BLOB_READ_WRITE_TOKEN` when `BLOB_ACCESS=private`, or by `BLOB_STORE_ID` together with the deployment's `VERCEL_OIDC_TOKEN`. If that object is missing, login keeps using `ADMIN_PASSWORD_HASH`. If neither credential is set, Profile says the password was not changed. `BLOB_ACCESS=public` is refused so the hash is not published.
+
+To return to the env hash, delete the blob `auth/admin-password.json`. Do not commit the token or the hash.
+
+Locally, with neither `BLOB_STORE_ID` nor `BLOB_READ_WRITE_TOKEN` set, `npm run dev` writes the override to `.data/admin-password.json`. That file is gitignored and mode `0600`. Delete it to use `ADMIN_PASSWORD_HASH` again. If a blob credential is present in `.env.local`, local saves go to that store instead of the file.
+
+`/password-hash` is unchanged. It still requires 12 characters, and it does not change the live password. Profile allows 8 or more.
 
 ## Projects
 

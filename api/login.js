@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { safeEqual } from "../lib/compare.js";
-import { AuthConfigError, getAuthConfig } from "../lib/config.js";
+import { AuthConfigError, getEffectiveAuthConfig } from "../lib/config.js";
+import { PasswordStoreError } from "../lib/password-store.js";
 import {
   AUTH_FAILURE,
   RATE_LIMITED,
@@ -60,10 +61,10 @@ export default async function login(req, res) {
 
     let config;
     try {
-      config = getAuthConfig();
+      config = await getEffectiveAuthConfig();
     } catch (error) {
-      if (error instanceof AuthConfigError) {
-        console.error("Auth is not configured:", error.message);
+      if (error instanceof AuthConfigError || error instanceof PasswordStoreError) {
+        console.error("Auth is not configured:", error.name);
         return sendJson(res, 500, { error: UNAVAILABLE });
       }
       throw error;

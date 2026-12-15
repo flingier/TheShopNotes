@@ -2,6 +2,7 @@ import Admin from "./Admin.jsx";
 import Home from "./Home.jsx";
 import Login from "./Login.jsx";
 import PasswordHash from "./PasswordHash.jsx";
+import Profile from "./Profile.jsx";
 import ProjectEditor from "./ProjectEditor.jsx";
 import { ProjectList, ProjectPage } from "./Projects.jsx";
 import Shell from "./Shell.jsx";
@@ -32,6 +33,7 @@ function Routes() {
   const path = pagePath();
   if (path === "/login") return <Login />;
   if (path === "/admin") return <Admin />;
+  if (path === "/profile") return <Profile />;
   if (path === "/password-hash") return <PasswordHash />;
   if (path.startsWith("/admin/projects/")) {
     return <ProjectEditor id={decodeURIComponent(path.slice("/admin/projects/".length))} />;
