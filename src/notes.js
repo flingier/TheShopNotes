@@ -18,20 +18,56 @@ export const notes = [
   },
 ];
 
-export const benches = [
+// id, title, and description match a public project summary.
+export const benchProjects = [
   {
-    number: "01",
-    title: "Flies",
-    line: "Machines that leave the ground.",
+    id: "ekranoplan",
+    title: "Ekranoplan",
+    description:
+      "A 1.5 m wingspan radio-controlled ekranoplan. Stepped hull, wingtip floats, twin rear ducted fans, and a T-tail.",
+    status: "In design",
+    image: {
+      src: "/bench/ekranoplan.webp",
+      width: 1280,
+      height: 720,
+      alt: "Technical render of a white and orange radio-controlled ekranoplan with a stepped hull, wingtip floats, twin rear ducted fans, and a T-tail on a light blueprint grid.",
+    },
   },
   {
-    number: "02",
-    title: "Drives",
-    line: "Machines that hold the road.",
+    id: "high-pivot-mountain-bike",
+    title: "High-pivot mountain bike",
+    description:
+      "A full-suspension enduro mountain bike with a high main pivot and an idler pulley.",
+    status: "In design",
+    image: {
+      src: "/bench/high-pivot-mountain-bike.webp",
+      width: 1280,
+      height: 720,
+      alt: "Technical render of a white and orange high-pivot full-suspension enduro mountain bike with an idler pulley on a light blueprint grid.",
+    },
   },
   {
-    number: "03",
-    title: "Floats",
-    line: "Machines that hold the water.",
+    id: "jetboard",
+    title: "Jetboard",
+    description: "A motorized electric jetboard, a jet-powered surfboard.",
+    status: "In design",
+    image: {
+      src: "/bench/jetboard.webp",
+      width: 1280,
+      height: 720,
+      alt: "Technical render of a white, orange, and carbon-grey motorized jetboard with a deck handle and rear jet on a light blueprint grid.",
+    },
+  },
+  {
+    id: "lawn-robot",
+    title: "Lawn robot",
+    description: "A tracked robotic lawn mower with a large front mower deck.",
+    status: "In design",
+    image: {
+      src: "/bench/lawn-robot.webp",
+      width: 1280,
+      height: 720,
+      alt: "Technical render of a white and orange tracked robotic lawn mower with a large front mower deck on a light blueprint grid.",
+    },
   },
 ];
