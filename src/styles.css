@@ -392,7 +392,7 @@ h1 {
 }
 
 .bench-head {
-  max-width: 38rem;
+  max-width: 40rem;
   padding: 72px 0 22px;
 }
 
@@ -401,41 +401,87 @@ h1 {
   color: var(--cream);
 }
 
-.bench-head p:last-child {
+.bench-head p:not(.kicker) {
   margin: 14px 0 0;
   color: rgba(244, 239, 228, 0.82);
 }
 
+.bench-head a {
+  color: var(--gold);
+  text-underline-offset: 0.18em;
+}
+
+.bench-head a:hover {
+  color: #f0c15c;
+}
+
 .bench {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 16px;
   margin: 0;
   padding: 0 0 28px;
   list-style: none;
 }
 
-.card {
-  min-height: 280px;
-  padding: 28px 22px 22px 72px;
+.project-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
 }
 
-.card h3 {
-  font-size: clamp(2.6rem, 4vw, 3.4rem);
+.project-card::before {
+  display: none;
 }
 
-.card p:not(.kicker):not(.waiting) {
-  margin: 14px 0 0;
-  font-size: 1.2rem;
+.project-card img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-bottom: 1px solid var(--margin);
+  background: #e7eef6;
 }
 
-.waiting {
-  margin: 28px 0 0;
+.project-copy {
+  position: relative;
+  flex: 1;
+  padding: 22px 22px 26px 72px;
+}
+
+.project-copy::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 48px;
+  width: 1px;
+  background: var(--margin);
+}
+
+.project-card h3 {
+  font-size: clamp(1.85rem, 3vw, 2.45rem);
+  line-height: 0.95;
+  text-wrap: balance;
+}
+
+.project-status {
+  display: inline-block;
+  margin: 0 0 12px;
+  padding: 4px 8px;
+  border: 1px solid rgba(92, 67, 20, 0.4);
+  background: rgba(247, 243, 234, 0.72);
   font-family: var(--mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.08em;
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--gold-deep);
+}
+
+.project-copy p:not(.project-status) {
+  margin: 12px 0 0;
+  font-size: 1.12rem;
 }
 
 .site-footer {
@@ -578,6 +624,12 @@ button.button:disabled {
     grid-template-columns: 1fr;
   }
 
+  #top,
+  #intro,
+  #bench {
+    scroll-margin-top: 212px;
+  }
+
   .hero,
   .note,
   .auth-sheet {
@@ -599,9 +651,16 @@ button.button:disabled {
   }
 
   .note,
-  .card,
   .auth-sheet {
     padding: 28px 18px 22px 48px;
+  }
+
+  .project-copy {
+    padding: 20px 18px 22px 48px;
+  }
+
+  .project-copy::before {
+    left: 28px;
   }
 
   .nav {

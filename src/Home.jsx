@@ -1,4 +1,4 @@
-import { benches, channel, notes } from "./notes.js";
+import { benchProjects, channel, notes } from "./notes.js";
 import Shell from "./Shell.jsx";
 
 const intro = notes[0];
@@ -76,19 +76,33 @@ export default function Home() {
       <section className="wrap" id="bench" aria-labelledby="bench-title">
         <div className="bench-head">
           <p className="kicker kicker-on-navy">The bench</p>
-          <h2 id="bench-title">Three kinds of work.</h2>
+          <h2 id="bench-title">Workshop projects.</h2>
           <p>
-            The notes start when the build does. Each machine gets its own
-            page in the book.
+            The bench is where the workshop projects live. Things that fly,
+            drive and float are designed, 3D-printed and CNC-machined in the
+            shop, then documented step by step.
+          </p>
+          <p>
+            Build videos are on the YouTube channel{" "}
+            <a href={channel.url} target="_blank" rel="noopener noreferrer">{channel.handle}</a>.
           </p>
         </div>
         <ul className="bench">
-          {benches.map((bench) => (
-            <li key={bench.number} className="sheet card">
-              <p className="kicker">Bench {bench.number}</p>
-              <h3>{bench.title}</h3>
-              <p>{bench.line}</p>
-              <p className="waiting">First note still on the bench.</p>
+          {benchProjects.map((project) => (
+            <li key={project.id} className="sheet project-card">
+              <img
+                src={project.image.src}
+                width={project.image.width}
+                height={project.image.height}
+                alt={project.image.alt}
+                loading="lazy"
+                decoding="async"
+              />
+              <div className="project-copy">
+                <p className="project-status">{project.status}</p>
+                <h3>{project.title}</h3>
+                <p>{project.description}</p>
+              </div>
             </li>
           ))}
         </ul>
