@@ -20,6 +20,9 @@ export default function Home() {
             <a className="button button-navy" href="#intro">
               Watch the intro
             </a>
+            <a className="button button-line" href="/projects">
+              Projects
+            </a>
             <a
               className="button button-line"
               href={channel.subscribeUrl}

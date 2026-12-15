@@ -1,0 +1,551 @@
+import { useEffect, useRef, useState } from "react";
+import Shell from "./Shell.jsx";
+import { api, uploadVideo } from "./upload.js";
+import { usePageMeta, useRequireAdmin } from "./useSession.js";
+
+const ACTIVE = new Set(["queued", "rendering", "publishing"]);
+const STATUS = {
+  idle: "Not rendered",
+  queued: "Queued",
+  rendering: "Rendering",
+  preview: "Ready for preview",
+  failed: "Failed",
+  publishing: "Publishing to YouTube",
+  published: "Published",
+};
+
+function metaOf(project) {
+  return {
+    title: project.title,
+    description: project.description,
+    visibility: project.visibility,
+  };
+}
+
+function sameMeta(left, right) {
+  return left.title === right.title && left.description === right.description && left.visibility === right.visibility;
+}
+
+function formatBytes(size) {
+  if (!size) return "";
+  if (size < 1024 * 1024) return `${Math.max(1, Math.round(size / 1024))} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function VideoField({ label, inputId, asset, progress, disabled, onFile, onClear }) {
+  return (
+    <div className="video-field">
+      <label className="field" htmlFor={inputId}>
+        <span>{label}</span>
+        <input
+          id={inputId}
+          type="file"
+          accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.mkv"
+          disabled={disabled}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) onFile(file);
+          }}
+        />
+      </label>
+      <p className="hint">
+        {asset ? (
+          <>
+            {asset.filename}
+            {asset.size ? ` · ${formatBytes(asset.size)}` : ""}
+          </>
+        ) : (
+          "No video yet."
+        )}
+        {asset && onClear ? (
+          <button className="text-button" type="button" onClick={onClear} disabled={disabled}>
+            Remove
+          </button>
+        ) : null}
+      </p>
+      {progress != null ? (
+        <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+          <span style={{ width: `${progress}%` }} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export default function ProjectEditor({ id }) {
+  return (
+    <Shell skip="Skip to the project">
+      <Editor id={id} />
+    </Shell>
+  );
+}
+
+function Editor({ id }) {
+  const session = useRequireAdmin();
+  const saved = useRef(null);
+  const [project, setProject] = useState(null);
+  const [meta, setMeta] = useState({ title: "", description: "", visibility: "private" });
+  const [steps, setSteps] = useState([]);
+  const [missing, setMissing] = useState(false);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const [progress, setProgress] = useState(null);
+  usePageMeta(project ? `${project.title} — Admin` : "Project — Admin");
+
+  function adopt(next) {
+    const previous = saved.current;
+    saved.current = next;
+    setProject(next);
+    setMeta((current) => {
+      if (!previous || sameMeta(current, metaOf(previous))) return metaOf(next);
+      return current;
+    });
+    setSteps((current) =>
+      next.steps.map((step) => {
+        const local = current.find((item) => item.id === step.id);
+        const prior = previous?.steps.find((item) => item.id === step.id);
+        if (!local || !prior || (local.title === prior.title && local.subtitle === prior.subtitle)) return step;
+        return { ...step, title: local.title, subtitle: local.subtitle };
+      }),
+    );
+  }
+
+  useEffect(() => {
+    if (session.status !== "ready" || !session.username) return undefined;
+    let active = true;
+    api(`/api/projects/${encodeURIComponent(id)}`)
+      .then((data) => {
+        if (active) adopt(data.project);
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err.status === 401) return;
+        setMissing(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, session.status, session.username]);
+
+  useEffect(() => {
+    if (!project || !ACTIVE.has(project.render.status)) return undefined;
+    const timer = setInterval(() => {
+      api(`/api/projects/${encodeURIComponent(id)}`)
+        .then((data) => adopt(data.project))
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [id, project?.render.status]);
+
+  async function saveDrafts() {
+    let current = saved.current;
+    if (!sameMeta(meta, metaOf(current))) {
+      const data = await api(`/api/projects/${current.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(meta),
+      });
+      current = data.project;
+    }
+    for (const step of steps) {
+      const prev = current.steps.find((item) => item.id === step.id);
+      if (!prev || (step.title === prev.title && step.subtitle === prev.subtitle)) continue;
+      const data = await api(`/api/projects/${current.id}/steps/${step.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ title: step.title, subtitle: step.subtitle }),
+      });
+      current = data.project;
+    }
+    adopt(current);
+    return current;
+  }
+
+  async function run(work) {
+    if (pending) return;
+    setError("");
+    setPending(true);
+    try {
+      await work();
+    } catch (err) {
+      setError(err.message || "Request failed.");
+    } finally {
+      setPending(false);
+      setProgress(null);
+    }
+  }
+
+  async function uploadTo(slot, role, file, apply) {
+    await run(async () => {
+      const asset = await uploadVideo({
+        file,
+        projectId: id,
+        role,
+        onProgress: (value) => setProgress({ slot, value }),
+      });
+      const data = await apply(asset);
+      adopt(data.project);
+    });
+  }
+
+  const busy = pending || (project && ACTIVE.has(project.render.status));
+  const render = project?.render;
+
+  if (!session.username) {
+    return (
+      <section className="wrap auth-wrap">
+        <p className="waiting waiting-on-navy">
+          {session.status === "loading" ? "Checking session." : "Redirecting to log in."}
+        </p>
+      </section>
+    );
+  }
+  if (missing) {
+    return (
+      <section className="wrap auth-wrap">
+        <div className="sheet auth-sheet">
+          <p className="kicker">Admin</p>
+          <h1>Not in the book.</h1>
+          <a className="text-link" href="/admin">
+            All projects
+          </a>
+        </div>
+      </section>
+    );
+  }
+  if (!project) {
+    return (
+      <section className="wrap auth-wrap">
+        <p className="waiting waiting-on-navy">Opening the project.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="wrap auth-wrap">
+      <div className="sheet editor-sheet">
+        <p className="kicker">Admin</p>
+        <h1>{project.title}</h1>
+        <form
+          className="auth-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            run(saveDrafts);
+          }}
+        >
+          <label className="field" htmlFor="project-title">
+            <span>Title</span>
+            <input
+              id="project-title"
+              required
+              maxLength={120}
+              value={meta.title}
+              disabled={busy}
+              onChange={(event) => setMeta({ ...meta, title: event.target.value })}
+            />
+          </label>
+          <label className="field" htmlFor="project-description">
+            <span>Description</span>
+            <textarea
+              id="project-description"
+              maxLength={4000}
+              value={meta.description}
+              disabled={busy}
+              onChange={(event) => setMeta({ ...meta, description: event.target.value })}
+            />
+          </label>
+          <label className="field" htmlFor="project-visibility">
+            <span>Visibility</span>
+            <select
+              id="project-visibility"
+              value={meta.visibility}
+              disabled={busy}
+              onChange={(event) => setMeta({ ...meta, visibility: event.target.value })}
+            >
+              <option value="private">Private</option>
+              <option value="public">Public</option>
+            </select>
+          </label>
+          <button className="button button-navy" id="save-project" type="submit" disabled={busy}>
+            Save project
+          </button>
+        </form>
+
+        <VideoField
+          label="Intro video"
+          inputId="intro-file"
+          asset={project.intro}
+          progress={progress?.slot === "intro" ? progress.value : null}
+          disabled={busy}
+          onFile={(file) =>
+            uploadTo("intro", "intro", file, (asset) =>
+              api(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify({ intro: asset }) }),
+            )
+          }
+          onClear={() =>
+            run(async () => {
+              const data = await api(`/api/projects/${id}`, {
+                method: "PATCH",
+                body: JSON.stringify({ intro: null }),
+              });
+              adopt(data.project);
+            })
+          }
+        />
+        <VideoField
+          label="Ending video"
+          inputId="ending-file"
+          asset={project.ending}
+          progress={progress?.slot === "ending" ? progress.value : null}
+          disabled={busy}
+          onFile={(file) =>
+            uploadTo("ending", "ending", file, (asset) =>
+              api(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify({ ending: asset }) }),
+            )
+          }
+          onClear={() =>
+            run(async () => {
+              const data = await api(`/api/projects/${id}`, {
+                method: "PATCH",
+                body: JSON.stringify({ ending: null }),
+              });
+              adopt(data.project);
+            })
+          }
+        />
+
+        <div className="section-head">
+          <h2>Steps</h2>
+          <button
+            className="button button-line"
+            id="add-step"
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const data = await api(`/api/projects/${id}/steps`, {
+                  method: "POST",
+                  body: JSON.stringify({ title: "", subtitle: "" }),
+                });
+                adopt(data.project);
+              })
+            }
+          >
+            Add step
+          </button>
+        </div>
+        <p className="hint">
+          A step with a title gets a title card before its video. Leave the title blank to cut straight to the video.
+        </p>
+        <ol className="steps">
+          {steps.map((step, index) => (
+            <li key={step.id} className="step-card">
+              <p className="kicker">Step {index + 1}</p>
+              <label className="field" htmlFor={`step-title-${step.id}`}>
+                <span>Title</span>
+                <input
+                  id={`step-title-${step.id}`}
+                  maxLength={120}
+                  value={step.title}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setSteps((current) =>
+                      current.map((item) => (item.id === step.id ? { ...item, title: event.target.value } : item)),
+                    )
+                  }
+                />
+              </label>
+              <label className="field" htmlFor={`step-subtitle-${step.id}`}>
+                <span>Subtitle</span>
+                <textarea
+                  id={`step-subtitle-${step.id}`}
+                  maxLength={500}
+                  value={step.subtitle}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setSteps((current) =>
+                      current.map((item) =>
+                        item.id === step.id ? { ...item, subtitle: event.target.value } : item,
+                      ),
+                    )
+                  }
+                />
+              </label>
+              <VideoField
+                label="Step video"
+                inputId={`step-file-${step.id}`}
+                asset={step.video}
+                progress={progress?.slot === step.id ? progress.value : null}
+                disabled={busy}
+                onFile={(file) =>
+                  uploadTo(step.id, "step", file, async (asset) => {
+                    await saveDrafts();
+                    return api(`/api/projects/${id}/steps/${step.id}`, {
+                      method: "PATCH",
+                      body: JSON.stringify({ video: asset }),
+                    });
+                  })
+                }
+                onClear={() =>
+                  run(async () => {
+                    const data = await api(`/api/projects/${id}/steps/${step.id}`, {
+                      method: "PATCH",
+                      body: JSON.stringify({ video: null }),
+                    });
+                    adopt(data.project);
+                  })
+                }
+              />
+              <div className="actions">
+                <button
+                  className="button button-line"
+                  type="button"
+                  disabled={busy || index === 0}
+                  onClick={() => move(index, -1)}
+                >
+                  Move up
+                </button>
+                <button
+                  className="button button-line"
+                  type="button"
+                  disabled={busy || index === steps.length - 1}
+                  onClick={() => move(index, 1)}
+                >
+                  Move down
+                </button>
+                <button
+                  className="button button-danger"
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const data = await api(`/api/projects/${id}/steps/${step.id}`, { method: "DELETE" });
+                      adopt(data.project);
+                    })
+                  }
+                >
+                  Remove step
+                </button>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <div className="section-head">
+          <h2>Render</h2>
+          <p id="render-status" className="status-line" aria-live="polite">
+            {STATUS[render.status] || render.status}
+            {render.stale ? " · sources changed" : ""}
+          </p>
+        </div>
+        <p className="hint">Queues the intro, each step, and the ending. Mixed sizes and frame rates are normalized.</p>
+        {render.stale ? (
+          <p className="form-error" role="status">
+            Render again before publishing. The project changed after this cut.
+          </p>
+        ) : null}
+        {render.error ? (
+          <p className="form-error" role="alert">
+            {render.error}
+          </p>
+        ) : null}
+        <div className="actions">
+          <button
+            className="button button-navy"
+            id="render-final"
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await saveDrafts();
+                const data = await api(`/api/projects/${id}/render`, { method: "POST" });
+                adopt(data.project);
+              })
+            }
+          >
+            Render final video
+          </button>
+          {render.status === "preview" && !render.stale ? (
+            <button
+              className="button button-navy"
+              id="approve-publish"
+              type="button"
+              disabled={pending}
+              onClick={() =>
+                run(async () => {
+                  const data = await api(`/api/projects/${id}/publish`, { method: "POST" });
+                  adopt(data.project);
+                })
+              }
+            >
+              Approve & publish
+            </button>
+          ) : null}
+        </div>
+        {render.outputPathname ? (
+          <div className="frame project-frame">
+            <video
+              id="preview-player"
+              key={render.outputPathname}
+              controls
+              src={`/api/media?pathname=${encodeURIComponent(render.outputPathname)}`}
+            />
+          </div>
+        ) : null}
+        {render.log ? <pre className="render-log">{render.log}</pre> : null}
+        {project.youtubeMock ? (
+          <p className="hint">YouTube upload was mocked. Nothing was sent to the channel.</p>
+        ) : null}
+        {project.youtubeUrl ? (
+          <a id="youtube-link" className="text-link" href={project.youtubeUrl} target="_blank" rel="noopener noreferrer">
+            {project.youtubeUrl}
+          </a>
+        ) : null}
+        {error ? (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <p>
+          <a className="text-link" href={`/projects/${project.id}`}>
+            View on the site
+          </a>
+        </p>
+        <div className="actions">
+          <a className="button button-line" href="/admin">
+            All projects
+          </a>
+          <button
+            className="button button-danger"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (!window.confirm("Delete this project and its videos?")) return;
+              run(async () => {
+                await api(`/api/projects/${id}`, { method: "DELETE" });
+                window.location.assign("/admin");
+              });
+            }}
+          >
+            Delete project
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+
+  function move(index, direction) {
+    const next = steps.slice();
+    const target = index + direction;
+    const [item] = next.splice(index, 1);
+    next.splice(target, 0, item);
+    setSteps(next);
+    run(async () => {
+      await saveDrafts();
+      const data = await api(`/api/projects/${id}/reorder`, {
+        method: "POST",
+        body: JSON.stringify({ ids: next.map((step) => step.id) }),
+      });
+      adopt(data.project);
+    });
+  }
+}
