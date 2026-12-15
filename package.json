@@ -7,9 +7,12 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test",
+    "worker": "node worker/index.mjs",
+    "youtube-oauth": "node worker/youtube-oauth.mjs"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "@vercel/blob": "^2.9.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

@@ -5,7 +5,9 @@ import { useSession } from "./useSession.js";
 function AdminMenu({ path }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
-  const inAdmin = path === "/admin" || path === "/profile";
+  const onAdminArea = path === "/admin" || path.startsWith("/admin/");
+  const onProfile = path === "/profile";
+  const inAdmin = onAdminArea || onProfile;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -43,10 +45,10 @@ function AdminMenu({ path }) {
       </button>
       {open ? (
         <div id="admin-menu" className="nav-menu-panel" role="menu">
-          <a role="menuitem" href="/admin" aria-current={path === "/admin" ? "page" : undefined}>
-            Admin
+          <a role="menuitem" href="/admin" aria-current={onAdminArea ? "page" : undefined}>
+            Projects
           </a>
-          <a role="menuitem" href="/profile" aria-current={path === "/profile" ? "page" : undefined}>
+          <a role="menuitem" href="/profile" aria-current={onProfile ? "page" : undefined}>
             Profile
           </a>
         </div>
@@ -64,11 +66,12 @@ export default function Shell({ children, skip = "Skip to the notes" }) {
   const session = useSession();
   const path = pagePath();
   const onHome = path === "/";
+  const onProjects = path === "/projects" || path.startsWith("/projects/");
+  const onAdmin = path === "/admin" || path.startsWith("/admin/");
   const loggedIn = session.status === "ready" && Boolean(session.username);
   const authHref = loggedIn ? "/admin" : "/login";
   const authLabel = loggedIn ? "Admin" : "Log in";
-  const authCurrent =
-    (path === "/login" && !loggedIn) || (path === "/admin" && loggedIn);
+  const authCurrent = (path === "/login" && !loggedIn) || (onAdmin && loggedIn);
 
   return (
     <>
@@ -87,6 +90,9 @@ export default function Shell({ children, skip = "Skip to the notes" }) {
           <nav className="nav" aria-label="Page">
             <a href={onHome ? "#intro" : "/#intro"}>Notes</a>
             <a href={onHome ? "#bench" : "/#bench"}>The bench</a>
+            <a href="/projects" aria-current={onProjects ? "page" : undefined}>
+              Projects
+            </a>
             {loggedIn ? (
               <AdminMenu path={path} />
             ) : (

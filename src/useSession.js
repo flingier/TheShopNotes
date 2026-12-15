@@ -53,6 +53,26 @@ function useSessionLoader() {
   return session;
 }
 
+export function useRequireAdmin() {
+  const session = useSession();
+  useEffect(() => {
+    if (session.status !== "ready" || session.username) return;
+    const next = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
+    window.location.replace(`/login?next=${next}`);
+  }, [session.status, session.username]);
+  return session;
+}
+
+export function useDocumentTitle(title) {
+  useEffect(() => {
+    const previous = document.title;
+    document.title = title;
+    return () => {
+      document.title = previous;
+    };
+  }, [title]);
+}
+
 export function usePageMeta(title) {
   useEffect(() => {
     const previous = document.title;

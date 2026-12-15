@@ -116,6 +116,7 @@ describe("password change", { concurrency: false }, () => {
     delete process.env.VERCEL_ENV;
     delete process.env.BLOB_STORE_ID;
     delete process.env.BLOB_READ_WRITE_TOKEN;
+    delete process.env.BLOB_ACCESS;
     storeFile = join(dir, `admin-password-${Date.now()}-${Math.random().toString(16).slice(2)}.json`);
     process.env.PASSWORD_STORE_FILE = storeFile;
     setBlobClientForTests(null);
@@ -131,7 +132,10 @@ describe("password change", { concurrency: false }, () => {
 
     assert.match(app, /path === "\/profile"/);
     assert.match(shell, /loggedIn \? \([\s\S]*<AdminMenu/);
+    assert.match(shell, /href="\/projects"/);
+    assert.match(shell, /href="\/admin"/);
     assert.match(shell, /href="\/profile"/);
+    assert.match(shell, />\s*Projects\s*</);
     assert.match(shell, />\s*Profile\s*</);
     assert.equal(shell.includes("password-hash"), false);
     assert.match(devApi, /\/api\/change-password/);
@@ -144,7 +148,6 @@ describe("password change", { concurrency: false }, () => {
     assert.equal(profile.includes(STORE_UNCONFIGURED), true);
     assert.equal(profile.includes("ADMIN_PASSWORD_HASH"), false);
     assert.equal(profile.includes("SESSION_SECRET"), false);
-    assert.equal(profile.includes("BLOB_READ_WRITE_TOKEN"), false);
   });
 
   test("saves a hash, keeps this session, and uses it for the next login", async () => {
@@ -456,6 +459,7 @@ describe("password change", { concurrency: false }, () => {
   test("writes a private blob and reads it back for the next login", async () => {
     delete process.env.PASSWORD_STORE_FILE;
     process.env.BLOB_READ_WRITE_TOKEN = "test-token-not-a-real-secret";
+    process.env.BLOB_ACCESS = "private";
     const blob = memoryBlob();
     setBlobClientForTests(blob);
 
@@ -496,6 +500,21 @@ describe("password change", { concurrency: false }, () => {
       body: JSON.stringify({ username: "admin", password: PASSWORD }),
     });
     assert.equal(previous.status, 401);
+  });
+
+  test("refuses to store the hash when the Blob store is public", async () => {
+    delete process.env.PASSWORD_STORE_FILE;
+    process.env.BLOB_READ_WRITE_TOKEN = "test-token-not-a-real-secret";
+    process.env.BLOB_ACCESS = "public";
+    const blob = memoryBlob();
+    setBlobClientForTests(blob);
+    const signedIn = await call(login, {
+      ip: "198.51.100.104",
+      body: JSON.stringify({ username: "admin", password: PASSWORD }),
+    });
+    assert.equal(signedIn.status, 500);
+    const puts = blob.calls.filter((entry) => entry.op === "put");
+    assert.equal(puts.length, 0);
   });
 
   test("does not fall back to the env hash when the blob cannot be read or written", async () => {

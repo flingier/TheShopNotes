@@ -3,7 +3,7 @@ import Shell from "./Shell.jsx";
 import { usePageMeta, useSession } from "./useSession.js";
 
 const STORE_UNCONFIGURED =
-  "A private Vercel Blob store is not connected, so a new password cannot be saved on this deployment yet. Connect a private store so BLOB_STORE_ID is set.";
+  "A private Vercel Blob store is not connected, so a new password cannot be saved on this deployment yet. Set BLOB_ACCESS=private, or connect a store so BLOB_STORE_ID is set.";
 
 export default function Profile() {
   return (

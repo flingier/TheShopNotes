@@ -18,7 +18,8 @@ export const notes = [
   },
 ];
 
-// id, title, and description match a public project summary.
+// Static cards used when project storage is not configured.
+// id, title, and description match a bench card from the API.
 export const benchProjects = [
   {
     id: "ekranoplan",

@@ -94,8 +94,11 @@ export default async function changePassword(req, res) {
     try {
       await writePasswordOverride(newHash);
     } catch (error) {
-      if (error instanceof PasswordStoreError && error.code === "unconfigured") {
-        return sendJson(res, 503, { error: STORE_UNCONFIGURED });
+      if (
+        error instanceof PasswordStoreError &&
+        (error.code === "unconfigured" || error.code === "public")
+      ) {
+        return sendJson(res, 503, { error: error.message });
       }
       console.error(
         "Password change could not be stored:",

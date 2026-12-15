@@ -1,7 +1,94 @@
+import { useEffect, useState } from "react";
 import { benchProjects, channel, notes } from "./notes.js";
 import Shell from "./Shell.jsx";
+import { useSession } from "./useSession.js";
 
 const intro = notes[0];
+
+const STATUS_LABEL = {
+  preview: "Preview",
+  public: "Public",
+};
+
+function BenchCards() {
+  const session = useSession();
+  const [cards, setCards] = useState(null);
+  const [live, setLive] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/bench", { headers: { Accept: "application/json" }, signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("storage");
+        return response.json();
+      })
+      .then((data) => {
+        setCards(Array.isArray(data.projects) ? data.projects : []);
+        setLive(true);
+      })
+      .catch((error) => {
+        if (error?.name === "AbortError") return;
+        setCards(benchProjects);
+        setLive(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  if (!cards) return null;
+  const items = cards;
+  return (
+    <ul className="bench">
+      {items.map((project) => {
+        const linked = live && project.status === "public";
+        const editable = live && session.username && project.status === "preview";
+        const image = project.image;
+        const cover = project.coverPathname
+          ? `/api/media?pathname=${encodeURIComponent(project.coverPathname)}`
+          : "";
+        const body = (
+          <>
+            {image ? (
+              <img
+                src={image.src}
+                width={image.width}
+                height={image.height}
+                alt={image.alt}
+                loading="lazy"
+                decoding="async"
+              />
+            ) : cover ? (
+              <img src={cover} alt="" width={1280} height={720} loading="lazy" decoding="async" />
+            ) : null}
+            <div className="project-copy">
+              <p className="project-status">{STATUS_LABEL[project.status] || project.status}</p>
+              <h3>{project.title}</h3>
+              <p>{project.description}</p>
+              {editable ? (
+                <a className="text-link" href={`/admin/projects/${project.id}`}>
+                  Edit
+                </a>
+              ) : null}
+            </div>
+          </>
+        );
+        if (linked) {
+          return (
+            <li key={project.id}>
+              <a className="sheet project-card" href={`/projects/${project.id}`}>
+                {body}
+              </a>
+            </li>
+          );
+        }
+        return (
+          <li key={project.id} className="sheet project-card">
+            {body}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 export default function Home() {
   return (
@@ -19,6 +106,9 @@ export default function Home() {
           <div className="actions">
             <a className="button button-navy" href="#intro">
               Watch the intro
+            </a>
+            <a className="button button-line" href="/projects">
+              Projects
             </a>
             <a
               className="button button-line"
@@ -84,28 +174,13 @@ export default function Home() {
           </p>
           <p>
             Build videos are on the YouTube channel{" "}
-            <a href={channel.url} target="_blank" rel="noopener noreferrer">{channel.handle}</a>.
+            <a href={channel.url} target="_blank" rel="noopener noreferrer">
+              {channel.handle}
+            </a>
+            .
           </p>
         </div>
-        <ul className="bench">
-          {benchProjects.map((project) => (
-            <li key={project.id} className="sheet project-card">
-              <img
-                src={project.image.src}
-                width={project.image.width}
-                height={project.image.height}
-                alt={project.image.alt}
-                loading="lazy"
-                decoding="async"
-              />
-              <div className="project-copy">
-                <p className="project-status">{project.status}</p>
-                <h3>{project.title}</h3>
-                <p>{project.description}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <BenchCards />
       </section>
     </Shell>
   );
