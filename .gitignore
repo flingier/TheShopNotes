@@ -4,3 +4,5 @@ dist
 *.local
 .vercel
 .env*
+.data
+worker/youtube-token.json
