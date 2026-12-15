@@ -55,7 +55,7 @@ export function ProjectList() {
         <ul className="bench">
           {(projects || []).map((project) => (
             <li key={project.id} className="sheet card">
-              <p className="kicker">{project.visibility === "private" ? "Private" : "Public"}</p>
+              <p className="kicker">{project.status === "preview" ? "Preview" : project.status === "private" ? "Private" : "Public"}</p>
               <h3>{project.title}</h3>
               {project.description ? <p className="copy">{project.description}</p> : null}
               <p className="waiting">
@@ -102,7 +102,9 @@ export function ProjectPage({ id }) {
       ) : (
         <section className="wrap auth-wrap">
           <article className="sheet editor-sheet">
-            <p className="kicker">{project.visibility === "private" ? "Private project" : "Project"}</p>
+            <p className="kicker">
+              {project.status === "preview" ? "Preview" : project.status === "private" ? "Private project" : "Project"}
+            </p>
             <h1>{project.title}</h1>
             {project.description ? <p className="summary copy">{project.description}</p> : null}
             <ol className="step-read">

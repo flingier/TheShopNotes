@@ -424,6 +424,11 @@ h1 {
   list-style: none;
 }
 
+a.project-card {
+  color: var(--ink);
+  text-decoration: none;
+}
+
 .project-card {
   display: flex;
   flex-direction: column;
@@ -480,6 +485,10 @@ h1 {
 }
 
 .project-copy p:not(.project-status) {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   margin: 12px 0 0;
   font-size: 1.12rem;
 }

@@ -70,7 +70,7 @@ A wrong username and a wrong password return the same message. After 5 failures 
 
 ## Projects
 
-`/projects` lists public projects. A private project is returned only to a signed-in admin. `/admin` creates projects. `/admin/projects/<id>` edits the title, description, visibility, intro video, ending video, and ordered steps.
+Each project has a status. **Private** is visible only to the signed-in admin. **Preview** appears as a card on The Bench (cover image, title, and description) and the detail page returns “not available” to everyone else. **Public** is that card plus the full project page. Older rows that stored `visibility: private` or `visibility: public` are rewritten to Private or Public the next time they are read. `/admin` creates projects. `/admin/projects/<id>` edits the status, cover image, intro, ending, and steps. The Bench loads Preview and Public projects from storage. If storage is not configured, it shows the static workshop cards instead.
 
 Each step can have a title and a subtitle. Those become a generated title card. A step with no title and no subtitle is just its video. The render is intro, then each step (title card when present, then the step video), then the ending. ffmpeg scales every piece to 1920×1080, 30 fps, stereo AAC at 48 kHz, so mixed phone and camera files can be joined.
 

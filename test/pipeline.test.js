@@ -184,7 +184,7 @@ test("worker renders a mixed project and a mock publish can be previewed", { tim
     body: JSON.stringify({
       title: "Bench test",
       description: "A short cut.",
-      visibility: "public",
+      status: "public",
     }),
   });
   assert.equal(created.status, 201, created.raw.toString());

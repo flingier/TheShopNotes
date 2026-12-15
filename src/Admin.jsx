@@ -26,7 +26,7 @@ function AdminHome() {
   const [projects, setProjects] = useState(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [visibility, setVisibility] = useState("private");
+  const [status, setStatus] = useState("private");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   usePageMeta("Admin — The Shop Notes");
@@ -54,7 +54,7 @@ function AdminHome() {
     try {
       const data = await api("/api/projects", {
         method: "POST",
-        body: JSON.stringify({ title, description, visibility }),
+        body: JSON.stringify({ title, description, status }),
       });
       window.location.assign(`/admin/projects/${data.project.id}`);
     } catch (err) {
@@ -120,14 +120,11 @@ function AdminHome() {
               onChange={(event) => setDescription(event.target.value)}
             />
           </label>
-          <label className="field" htmlFor="new-visibility">
-            <span>Visibility</span>
-            <select
-              id="new-visibility"
-              value={visibility}
-              onChange={(event) => setVisibility(event.target.value)}
-            >
+          <label className="field" htmlFor="new-status">
+            <span>Status</span>
+            <select id="new-status" value={status} onChange={(event) => setStatus(event.target.value)}>
               <option value="private">Private</option>
+              <option value="preview">Preview</option>
               <option value="public">Public</option>
             </select>
           </label>
@@ -145,7 +142,7 @@ function AdminHome() {
             <li key={project.id}>
               <a href={`/admin/projects/${project.id}`}>{project.title}</a>
               <span>
-                {project.visibility} · {STATUS[project.renderStatus] || project.renderStatus}
+                {project.status} · {STATUS[project.renderStatus] || project.renderStatus}
                 {project.stale ? " · sources changed" : ""}
               </span>
             </li>

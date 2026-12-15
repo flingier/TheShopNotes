@@ -18,12 +18,12 @@ function metaOf(project) {
   return {
     title: project.title,
     description: project.description,
-    visibility: project.visibility,
+    status: project.status,
   };
 }
 
 function sameMeta(left, right) {
-  return left.title === right.title && left.description === right.description && left.visibility === right.visibility;
+  return left.title === right.title && left.description === right.description && left.status === right.status;
 }
 
 function formatBytes(size) {
@@ -32,7 +32,7 @@ function formatBytes(size) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function VideoField({ label, inputId, asset, progress, disabled, onFile, onClear }) {
+function VideoField({ label, inputId, asset, accept, progress, disabled, onFile, onClear }) {
   return (
     <div className="video-field">
       <label className="field" htmlFor={inputId}>
@@ -40,7 +40,7 @@ function VideoField({ label, inputId, asset, progress, disabled, onFile, onClear
         <input
           id={inputId}
           type="file"
-          accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.mkv"
+          accept={accept || "video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.mkv"}
           disabled={disabled}
           onChange={(event) => {
             const file = event.target.files?.[0];
@@ -85,7 +85,7 @@ function Editor({ id }) {
   const session = useRequireAdmin();
   const saved = useRef(null);
   const [project, setProject] = useState(null);
-  const [meta, setMeta] = useState({ title: "", description: "", visibility: "private" });
+  const [meta, setMeta] = useState({ title: "", description: "", status: "private" });
   const [steps, setSteps] = useState([]);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
@@ -253,22 +253,49 @@ function Editor({ id }) {
               onChange={(event) => setMeta({ ...meta, description: event.target.value })}
             />
           </label>
-          <label className="field" htmlFor="project-visibility">
-            <span>Visibility</span>
+          <label className="field" htmlFor="project-status">
+            <span>Status</span>
             <select
-              id="project-visibility"
-              value={meta.visibility}
+              id="project-status"
+              value={meta.status}
               disabled={busy}
-              onChange={(event) => setMeta({ ...meta, visibility: event.target.value })}
+              onChange={(event) => setMeta({ ...meta, status: event.target.value })}
             >
               <option value="private">Private</option>
+              <option value="preview">Preview</option>
               <option value="public">Public</option>
             </select>
           </label>
+          <p className="hint">
+            Private stays off the site. Preview is a card on the bench only. Public is the card and the full project page.
+          </p>
           <button className="button button-navy" id="save-project" type="submit" disabled={busy}>
             Save project
           </button>
         </form>
+
+        <VideoField
+          label="Cover image"
+          inputId="cover-file"
+          asset={project.cover}
+          accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
+          progress={progress?.slot === "cover" ? progress.value : null}
+          disabled={busy}
+          onFile={(file) =>
+            uploadTo("cover", "cover", file, (asset) =>
+              api(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify({ cover: asset }) }),
+            )
+          }
+          onClear={() =>
+            run(async () => {
+              const data = await api(`/api/projects/${id}`, {
+                method: "PATCH",
+                body: JSON.stringify({ cover: null }),
+              });
+              adopt(data.project);
+            })
+          }
+        />
 
         <VideoField
           label="Intro video"

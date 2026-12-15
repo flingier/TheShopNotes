@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import login from "../api/login.js";
 import { handleMedia } from "../lib/media-http.js";
-import { handleProjects } from "../lib/project-http.js";
+import { handleBench, handleProjects } from "../lib/project-http.js";
 import { buildRenderPlan } from "../lib/render-plan.js";
 import { createFileStore, setStoreForTests } from "../lib/store.js";
 import { handleLocalUpload, handleUploadRoute, handleWorkerOutput } from "../lib/upload-http.js";
@@ -54,6 +54,7 @@ async function dispatch(req, res) {
   if (path === "/api/worker") return handleWorker(req, res);
   if (path === "/api/worker-output") return handleWorkerOutput(req, res);
   if (path === "/api/media") return handleMedia(req, res);
+  if (path === "/api/bench") return handleBench(req, res);
   if (path === "/api/projects") return handleProjects(req, res, []);
   if (path.startsWith("/api/projects/")) {
     return handleProjects(req, res, path.slice("/api/projects/".length).split("/").filter(Boolean));
@@ -141,7 +142,7 @@ describe("projects", { concurrency: false }, () => {
       method: "POST",
       path: "/api/projects",
       headers: { "Content-Type": "application/json", Cookie: cookie },
-      body: JSON.stringify({ title: "Floats", description: "A hull", visibility: "private" }),
+      body: JSON.stringify({ title: "Floats", description: "A hull", status: "private" }),
     });
     assert.equal(created.status, 201);
     const id = created.payload.project.id;
@@ -149,18 +150,20 @@ describe("projects", { concurrency: false }, () => {
     const hidden = await request({ path: "/api/projects" });
     assert.equal(hidden.status, 200);
     assert.deepEqual(hidden.payload.projects, []);
+    const benchHidden = await request({ path: "/api/bench" });
+    assert.deepEqual(benchHidden.payload.projects, []);
     const missing = await request({ path: `/api/projects/${id}` });
     assert.equal(missing.status, 404);
 
     const visible = await request({ path: `/api/projects/${id}`, headers: { Cookie: cookie } });
     assert.equal(visible.status, 200);
-    assert.equal(visible.payload.project.visibility, "private");
+    assert.equal(visible.payload.project.status, "private");
 
     const refused = await request({
       method: "PATCH",
       path: `/api/projects/${id}`,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ visibility: "public" }),
+      body: JSON.stringify({ status: "public" }),
     });
     assert.equal(refused.status, 401);
 
@@ -168,13 +171,113 @@ describe("projects", { concurrency: false }, () => {
       method: "PATCH",
       path: `/api/projects/${id}`,
       headers: { "Content-Type": "application/json", Cookie: cookie },
-      body: JSON.stringify({ visibility: "public", description: "A hull in the water" }),
+      body: JSON.stringify({ status: "public", description: "A hull in the water" }),
     });
     assert.equal(opened.status, 200);
     const listed = await request({ path: "/api/projects" });
     assert.equal(listed.payload.projects.length, 1);
     assert.equal(listed.payload.projects[0].title, "Floats");
     assert.equal(listed.payload.projects[0].intro, undefined);
+    const bench = await request({ path: "/api/bench" });
+    assert.equal(bench.payload.projects[0].title, "Floats");
+    assert.equal(bench.payload.projects[0].status, "public");
+  });
+
+  test("preview stays off the detail page and old visibility values become statuses", async () => {
+    const cookie = await loginCookie();
+    const created = await request({
+      method: "POST",
+      path: "/api/projects",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ title: "Jetboard", description: "A short hull", status: "preview" }),
+    });
+    const id = created.payload.project.id;
+    assert.equal(created.payload.project.status, "preview");
+    assert.deepEqual((await request({ path: "/api/projects" })).payload.projects, []);
+    assert.equal((await request({ path: `/api/projects/${id}` })).status, 404);
+
+    const ticket = await request({
+      method: "POST",
+      path: "/api/upload",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        projectId: id,
+        role: "cover",
+        filename: "cover.png",
+        contentType: "image/png",
+        size: 8,
+      }),
+    });
+    assert.equal(ticket.status, 200, ticket.raw.toString());
+    const put = await request({
+      method: "PUT",
+      path: "/api/local-upload",
+      headers: {
+        Authorization: `Bearer ${ticket.payload.token}`,
+        "Content-Type": "image/png",
+        "Content-Length": "8",
+      },
+      body: Buffer.from("png-data"),
+    });
+    assert.equal(put.status, 200, put.raw.toString());
+    const saved = await request({
+      method: "PATCH",
+      path: `/api/projects/${id}`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        cover: {
+          pathname: ticket.payload.pathname,
+          filename: "cover.png",
+          contentType: "image/png",
+        },
+      }),
+    });
+    assert.equal(saved.status, 200, saved.raw.toString());
+
+    const bench = await request({ path: "/api/bench" });
+    assert.equal(bench.payload.projects.length, 1);
+    assert.equal(bench.payload.projects[0].status, "preview");
+    assert.equal(bench.payload.projects[0].description, "A short hull");
+    assert.equal(bench.payload.projects[0].href, undefined);
+    const cover = await request({
+      path: `/api/media?pathname=${encodeURIComponent(bench.payload.projects[0].coverPathname)}`,
+    });
+    assert.equal(cover.status, 200);
+    assert.equal(cover.raw.toString(), "png-data");
+
+    const rows = JSON.parse(readFileSync(storeFile, "utf8"));
+    rows.push({
+      id: "11111111-1111-4111-8111-111111111111",
+      title: "Legacy",
+      description: "Old public row",
+      visibility: "public",
+      intro: null,
+      ending: null,
+      steps: [],
+      render: blankRender(),
+      createdAt: "2020-01-01T00:00:00.000Z",
+      updatedAt: "2020-01-01T00:00:00.000Z",
+      version: 1,
+    });
+    writeFileSync(storeFile, JSON.stringify(rows));
+    const migrated = await request({ path: "/api/bench" });
+    const legacy = migrated.payload.projects.find((item) => item.title === "Legacy");
+    assert.equal(legacy.status, "public");
+    const stored = JSON.parse(readFileSync(storeFile, "utf8")).find((item) => item.title === "Legacy");
+    assert.equal(stored.status, "public");
+    assert.equal(stored.visibility, undefined);
+
+    const opened = await request({
+      method: "PATCH",
+      path: `/api/projects/${id}`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ status: "public" }),
+    });
+    assert.equal(opened.status, 200);
+    const detail = await request({ path: `/api/projects/${id}` });
+    assert.equal(detail.status, 200);
+    assert.ok(Array.isArray(detail.payload.project.steps));
+    assert.equal(detail.payload.project.cover, undefined);
   });
 
   test("steps can be added, reordered, and removed", async () => {
@@ -183,7 +286,7 @@ describe("projects", { concurrency: false }, () => {
       method: "POST",
       path: "/api/projects",
       headers: { "Content-Type": "application/json", Cookie: cookie },
-      body: JSON.stringify({ title: "Drives", visibility: "public" }),
+      body: JSON.stringify({ title: "Drives", status: "public" }),
     });
     const id = created.payload.project.id;
     const first = await request({
@@ -231,7 +334,7 @@ describe("projects", { concurrency: false }, () => {
       method: "POST",
       path: "/api/projects",
       headers: { "Content-Type": "application/json", Cookie: cookie },
-      body: JSON.stringify({ title: "Flies", visibility: "private" }),
+      body: JSON.stringify({ title: "Flies", status: "private" }),
     });
     const id = created.payload.project.id;
     const step = await request({
@@ -364,7 +467,7 @@ describe("projects", { concurrency: false }, () => {
     const locked = await request({
       path: `/api/media?pathname=${encodeURIComponent(output.payload.pathname)}`,
     });
-    assert.equal(locked.status, 401);
+    assert.equal(locked.status, 404);
 
     const changed = await request({
       method: "PATCH",
@@ -419,7 +522,7 @@ describe("projects", { concurrency: false }, () => {
       method: "PATCH",
       path: `/api/projects/${id}`,
       headers: { "Content-Type": "application/json", Cookie: cookie },
-      body: JSON.stringify({ visibility: "public" }),
+      body: JSON.stringify({ status: "public" }),
     });
     assert.equal(publicView.status, 200);
     const anon = await request({ path: `/api/projects/${id}` });
