@@ -10,5 +10,6 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY lib ./lib
 COPY worker ./worker
+COPY public/logo.jpg ./public/logo.jpg
 USER shopnotes
 CMD ["node", "worker/index.mjs"]

@@ -90,6 +90,8 @@ Each project has a status. **Private** is visible only to the signed-in admin. *
 
 Each step can have a title and a subtitle. Those become a generated title card. A step with no title and no subtitle is just its video. The render is intro, then each step (title card when present, then the step video), then the ending. ffmpeg scales every piece to 1920×1080, 30 fps, stereo AAC at 48 kHz, so mixed phone and camera files can be joined.
 
+**Generate intro video** on the project editor queues an intro job. The worker builds a 5 second, 1920×1080, silent H.264 opener. The opening is the logo on the navy field and is the same for every project. The ending is that project's cover drawing with its name underneath. When the job is done, the file is saved as the intro video, replacing whatever was there, and the editor plays it. The signed-in admin is the only one who can queue it.
+
 The owner clicks **Render final video**, previews the cut on the project, then **Approve & publish**. The home-server worker uploads that file to the YouTube channel. The YouTube id and URL are stored on the project. The public page embeds the video after a real upload. A mocked upload is shown to the admin and is not embedded publicly.
 
 ### What to provision
@@ -172,6 +174,31 @@ docker run -d --name shop-notes-render --env-file /etc/shop-notes-worker.env --r
 ```
 
 The image includes ffmpeg and DejaVu. The container has no published ports.
+
+#### Intro videos
+
+The same service claims jobs with `kind` `intro`. Rendering uses ffmpeg, which is already installed above. The project name is set in Barlow Condensed, shipped at `worker/fonts/BarlowCondensed-SemiBold.ttf` under the SIL Open Font License (`worker/fonts/OFL.txt`). No extra apt package is required. If that file is missing, the title falls back to DejaVu Sans Bold from `fonts-dejavu-core`.
+
+The opening does not read the project title or the cover. The worker caches that segment and reuses it. Only the ending card changes.
+
+The logo has to be on disk at `public/logo.jpg`. A git checkout has it. The Docker image copies it in, so rebuild the image after pulling this version.
+
+On the home server, after the site deploy that includes this API:
+
+```bash
+cd /opt/the-shop-notes
+git pull
+sudo systemctl restart shop-notes-render.service
+sudo systemctl status shop-notes-render.service
+```
+
+`npm ci` is not required for this change. The unit file did not change, so `daemon-reload` is not required. Docker instead:
+
+```bash
+docker build -f worker/Dockerfile -t shop-notes-render .
+docker rm -f shop-notes-render
+docker run -d --name shop-notes-render --env-file /etc/shop-notes-worker.env --restart unless-stopped shop-notes-render
+```
 
 #### YouTube OAuth
 

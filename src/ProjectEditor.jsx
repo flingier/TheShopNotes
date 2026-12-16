@@ -6,6 +6,14 @@ import { api, uploadVideo } from "./upload.js";
 import { sessionWaitMessage, usePageMeta, useRequireAdmin } from "./useSession.js";
 
 const ACTIVE = new Set(["queued", "rendering", "publishing"]);
+const INTRO_ACTIVE = new Set(["queued", "rendering"]);
+const INTRO_STATUS = {
+  idle: "Not generated",
+  queued: "Queued",
+  rendering: "Rendering",
+  done: "Done",
+  failed: "Failed",
+};
 const STATUS = {
   idle: "Not rendered",
   queued: "Queued",
@@ -157,14 +165,15 @@ function Editor({ id }) {
   }, [id, session.status, session.username]);
 
   useEffect(() => {
-    if (!project || !ACTIVE.has(project.render?.status)) return undefined;
+    const watching = ACTIVE.has(project?.render?.status) || INTRO_ACTIVE.has(project?.introJob?.status);
+    if (!project || !watching) return undefined;
     const timer = setInterval(() => {
       api(`/api/projects/${encodeURIComponent(id)}`)
         .then((data) => adopt(data.project))
         .catch(() => {});
     }, 3000);
     return () => clearInterval(timer);
-  }, [id, project?.render?.status]);
+  }, [id, project?.render?.status, project?.introJob?.status]);
 
   async function saveDrafts() {
     let current = saved.current;
@@ -215,7 +224,8 @@ function Editor({ id }) {
     });
   }
 
-  const busy = pending || ACTIVE.has(project?.render?.status);
+  const introJob = project?.introJob?.status ? project.introJob : { status: "idle", stale: false, error: "" };
+  const busy = pending || ACTIVE.has(project?.render?.status) || INTRO_ACTIVE.has(introJob.status);
   const render = project?.render;
   const drawing = editorCoverSrc(project?.cover);
 
@@ -370,6 +380,48 @@ function Editor({ id }) {
             })
           }
         />
+        <p id="intro-status" className="status-line" aria-live="polite">
+          {INTRO_STATUS[introJob.status] || introJob.status}
+          {introJob.stale ? " · name or cover changed" : ""}
+        </p>
+        <p className="hint">
+          {drawing
+            ? "Five seconds. The opener is the same on every project. The ending uses this cover and name. Generating again replaces the intro video."
+            : "Add a cover image, then generate the intro."}
+        </p>
+        {typeof introJob.error === "string" && introJob.error ? (
+          <p className="form-error" role="alert">
+            {introJob.error}
+          </p>
+        ) : null}
+        <div className="actions">
+          <button
+            className="button button-navy"
+            id="generate-intro"
+            type="button"
+            disabled={busy || !drawing}
+            onClick={() =>
+              run(async () => {
+                await saveDrafts();
+                const data = await api(`/api/projects/${id}/intro`, { method: "POST" });
+                adopt(data.project);
+              })
+            }
+          >
+            Generate intro video
+          </button>
+        </div>
+        {typeof project.intro?.pathname === "string" && project.intro.pathname ? (
+          <div className="frame project-frame">
+            <video
+              id="intro-preview"
+              key={project.intro.pathname}
+              controls
+              playsInline
+              src={`/api/media?pathname=${encodeURIComponent(project.intro.pathname)}`}
+            />
+          </div>
+        ) : null}
         <VideoField
           label="Ending video"
           inputId="ending-file"
