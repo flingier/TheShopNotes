@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { editorCoverSrc } from "../lib/cover.js";
+import { editorProject } from "./editor-state.js";
 import Shell from "./Shell.jsx";
 import { api, uploadVideo } from "./upload.js";
 import { sessionWaitMessage, usePageMeta, useRequireAdmin } from "./useSession.js";
@@ -15,11 +16,19 @@ const STATUS = {
   published: "Published",
 };
 
+function textValue(value) {
+  return typeof value === "string" ? value : "";
+}
+
 function metaOf(project) {
+  const status =
+    project.status === "public" || project.status === "preview" || project.status === "private"
+      ? project.status
+      : "private";
   return {
-    title: project.title,
-    description: project.description,
-    status: project.status,
+    title: textValue(project.title),
+    description: textValue(project.description),
+    status,
   };
 }
 
@@ -101,18 +110,24 @@ function Editor({ id }) {
   usePageMeta(project ? `${project.title} — Admin` : "Project — Admin");
 
   function adopt(next) {
+    const project = editorProject(next);
     const previous = saved.current;
-    saved.current = next;
-    setProject(next);
+    saved.current = project;
+    setProject(project);
+    setError("");
     setMeta((current) => {
-      if (!previous || sameMeta(current, metaOf(previous))) return metaOf(next);
+      if (!previous || sameMeta(current, metaOf(previous))) return metaOf(project);
       return current;
     });
     setSteps((current) =>
-      next.steps.map((step) => {
+      project.steps.map((step) => {
         const local = current.find((item) => item.id === step.id);
         const prior = previous?.steps.find((item) => item.id === step.id);
-        if (!local || !prior || (local.title === prior.title && local.subtitle === prior.subtitle)) return step;
+        const title = textValue(step.title);
+        const subtitle = textValue(step.subtitle);
+        if (!local || !prior || (local.title === prior.title && local.subtitle === prior.subtitle)) {
+          return { ...step, title, subtitle };
+        }
         return { ...step, title: local.title, subtitle: local.subtitle };
       }),
     );
@@ -121,6 +136,8 @@ function Editor({ id }) {
   useEffect(() => {
     if (session.status !== "ready" || !session.username) return undefined;
     let active = true;
+    setMissing(false);
+    setError("");
     api(`/api/projects/${encodeURIComponent(id)}`)
       .then((data) => {
         if (active) adopt(data.project);
@@ -128,7 +145,11 @@ function Editor({ id }) {
       .catch((err) => {
         if (!active) return;
         if (err.status === 401) return;
-        setMissing(true);
+        if (err.status === 404) {
+          setMissing(true);
+          return;
+        }
+        setError(err.message || "The project could not be opened.");
       });
     return () => {
       active = false;
@@ -136,14 +157,14 @@ function Editor({ id }) {
   }, [id, session.status, session.username]);
 
   useEffect(() => {
-    if (!project || !ACTIVE.has(project.render.status)) return undefined;
+    if (!project || !ACTIVE.has(project.render?.status)) return undefined;
     const timer = setInterval(() => {
       api(`/api/projects/${encodeURIComponent(id)}`)
         .then((data) => adopt(data.project))
         .catch(() => {});
     }, 3000);
     return () => clearInterval(timer);
-  }, [id, project?.render.status]);
+  }, [id, project?.render?.status]);
 
   async function saveDrafts() {
     let current = saved.current;
@@ -194,7 +215,7 @@ function Editor({ id }) {
     });
   }
 
-  const busy = pending || (project && ACTIVE.has(project.render.status));
+  const busy = pending || ACTIVE.has(project?.render?.status);
   const render = project?.render;
   const drawing = editorCoverSrc(project?.cover);
 
@@ -223,7 +244,20 @@ function Editor({ id }) {
   if (!project) {
     return (
       <section className="wrap auth-wrap">
-        <p className="waiting waiting-on-navy">Opening the project.</p>
+        {error ? (
+          <div className="sheet auth-sheet">
+            <p className="kicker">Admin</p>
+            <h1>Could not open this project.</h1>
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+            <a className="text-link" href="/admin">
+              All projects
+            </a>
+          </div>
+        ) : (
+          <p className="waiting waiting-on-navy">Opening the project.</p>
+        )}
       </section>
     );
   }
@@ -232,7 +266,7 @@ function Editor({ id }) {
     <section className="wrap auth-wrap">
       <div className="sheet editor-sheet">
         <p className="kicker">Admin</p>
-        <h1>{project.title}</h1>
+        <h1>{textValue(project.title) || "Project"}</h1>
         <form
           className="auth-form"
           onSubmit={(event) => {
@@ -390,7 +424,7 @@ function Editor({ id }) {
                 <input
                   id={`step-title-${step.id}`}
                   maxLength={120}
-                  value={step.title}
+                  value={textValue(step.title)}
                   disabled={busy}
                   onChange={(event) =>
                     setSteps((current) =>
@@ -404,7 +438,7 @@ function Editor({ id }) {
                 <textarea
                   id={`step-subtitle-${step.id}`}
                   maxLength={500}
-                  value={step.subtitle}
+                  value={textValue(step.subtitle)}
                   disabled={busy}
                   onChange={(event) =>
                     setSteps((current) =>
@@ -478,7 +512,7 @@ function Editor({ id }) {
         <div className="section-head">
           <h2>Render</h2>
           <p id="render-status" className="status-line" aria-live="polite">
-            {STATUS[render.status] || render.status}
+            {STATUS[render?.status] || render?.status || "Not rendered"}
             {render.stale ? " · sources changed" : ""}
           </p>
         </div>
@@ -488,7 +522,7 @@ function Editor({ id }) {
             Render again before publishing. The project changed after this cut.
           </p>
         ) : null}
-        {render.error ? (
+        {typeof render.error === "string" && render.error ? (
           <p className="form-error" role="alert">
             {render.error}
           </p>
@@ -526,7 +560,7 @@ function Editor({ id }) {
             </button>
           ) : null}
         </div>
-        {render.outputPathname ? (
+        {typeof render.outputPathname === "string" && render.outputPathname ? (
           <div className="frame project-frame">
             <video
               id="preview-player"
@@ -536,14 +570,16 @@ function Editor({ id }) {
             />
           </div>
         ) : null}
-        {render.log && !project.youtubeMock ? <pre className="render-log">{render.log}</pre> : null}
+        {typeof render?.log === "string" && render.log && !project.youtubeMock ? (
+          <pre className="render-log">{render.log}</pre>
+        ) : null}
         {project.youtubeMock ? (
           <p className="hint" id="youtube-link">
             YouTube upload was mocked. Nothing was sent to the channel.
             {project.youtubeVideoId ? ` Reference ${project.youtubeVideoId}.` : ""}
           </p>
         ) : null}
-        {!project.youtubeMock && project.youtubeUrl ? (
+        {!project.youtubeMock && typeof project.youtubeUrl === "string" && project.youtubeUrl ? (
           <a id="youtube-link" className="text-link" href={project.youtubeUrl} target="_blank" rel="noopener noreferrer">
             {project.youtubeUrl}
           </a>
