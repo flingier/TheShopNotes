@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { blobConfigured, putFile } from "../lib/blobs.js";
 import { loadLocalEnv } from "../lib/env.js";
+import { introOutputPath } from "../lib/intro.js";
+import { renderOutputPath } from "../lib/projects.js";
+import { renderIntroVideo } from "./intro.mjs";
 import { renderSegments } from "./render.mjs";
 import { publishToYouTube } from "./youtube.mjs";
 
@@ -65,24 +68,43 @@ async function api(path, { method = "GET", body, headers = {} } = {}) {
   return data;
 }
 
-async function download(pathname, dest) {
-  const url = new URL("/api/media", siteUrl());
-  url.searchParams.set("pathname", pathname);
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${workerToken()}` },
-    redirect: "follow",
-  });
+const BENCH_COVER = /^\/bench\/[a-z0-9-]+\.webp$/;
+
+async function saveBody(response, dest, label) {
   if (!response.ok || !response.body) {
     noteRedirectedAuth(response);
-    throw new Error(`Could not download a source video (${response.status}).`);
+    throw new Error(`Could not download ${label} (${response.status}).`);
   }
   const { createWriteStream } = await import("node:fs");
   const { pipeline } = await import("node:stream/promises");
   await pipeline(Readable.fromWeb(response.body), createWriteStream(dest));
 }
 
-async function uploadOutput(projectId, jobId, file) {
-  const pathname = `projects/${projectId}/render/${jobId}.mp4`;
+async function download(pathname, dest, label = "a source video") {
+  const url = new URL("/api/media", siteUrl());
+  url.searchParams.set("pathname", pathname);
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${workerToken()}` },
+    redirect: "follow",
+  });
+  await saveBody(response, dest, label);
+}
+
+async function downloadCover(cover, dest) {
+  if (cover?.pathname) {
+    await download(cover.pathname, dest, "the cover image");
+    return;
+  }
+  if (typeof cover?.src === "string" && BENCH_COVER.test(cover.src)) {
+    const response = await fetch(new URL(cover.src, siteUrl()));
+    await saveBody(response, dest, "the cover image");
+    return;
+  }
+  throw new Error("This project has no cover image.");
+}
+
+async function uploadOutput(projectId, jobId, file, role = "render") {
+  const pathname = role === "intro" ? introOutputPath(projectId, jobId) : renderOutputPath(projectId, jobId);
   if (blobConfigured()) {
     await putFile(pathname, file, "video/mp4");
     return pathname;
@@ -90,6 +112,7 @@ async function uploadOutput(projectId, jobId, file) {
   const url = new URL("/api/worker-output", siteUrl());
   url.searchParams.set("projectId", projectId);
   url.searchParams.set("jobId", jobId);
+  if (role === "intro") url.searchParams.set("role", "intro");
   const response = await fetch(url, {
     method: "PUT",
     headers: {
@@ -151,6 +174,24 @@ async function runRender(job) {
   }
 }
 
+async function runIntro(job) {
+  const work = await mkdtemp(join(process.env.WORK_DIR || tmpdir(), "shop-notes-"));
+  try {
+    const coverPath = join(work, "cover.bin");
+    await downloadCover(job.cover, coverPath);
+    const result = await renderIntroVideo({
+      title: job.title,
+      coverImage: coverPath,
+      workDir: work,
+    });
+    const pathname = await uploadOutput(job.projectId, job.jobId, result.output, "intro");
+    await report(job, { status: "done", outputPathname: pathname, log: result.log });
+    console.log(`[render] intro ready for ${job.projectId}`);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
 async function runPublish(job) {
   const work = await mkdtemp(join(process.env.WORK_DIR || tmpdir(), "shop-notes-"));
   try {
@@ -184,6 +225,7 @@ async function tick() {
   console.log(`[render] claimed ${job.kind} for ${job.projectId}`);
   try {
     if (job.kind === "publish") await runPublish(job);
+    else if (job.kind === "intro") await runIntro(job);
     else await runRender(job);
   } catch (error) {
     const message = error instanceof Error ? error.message : "The job failed.";
