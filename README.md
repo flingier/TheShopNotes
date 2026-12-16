@@ -181,6 +181,18 @@ The same service claims jobs with `kind` `intro`. Rendering uses ffmpeg, which i
 
 The opening does not read the project title or the cover. The worker caches that segment and reuses it. Only the ending card changes.
 
+Every full render also ends with the same 3 second end screen: the logo, “Thanks for watching”, `@TheShopNotes`, and a subscribe line, on the navy grid. `renderEndScreen()` in `worker/intro.mjs` builds it once and caches it next to the intro opening. The concat copy expects AAC on every piece, so the worker adds a silent stereo track to that clip before joining it. No extra package.
+
+From the repo root, with ffmpeg installed:
+
+```bash
+node worker/intro.mjs --end-screen
+```
+
+That prints the path of the cached MP4.
+
+Each project has a **Final step** pinned last. New projects get it immediately. Existing projects get it from a one-time `schema_seeds` row, `final-step`, the first time the database connects after this deploy. It cannot be renamed, moved, or deleted. Adding a step inserts that step before it. The finished video plays the end screen after the ending, in place of a video on Final step.
+
 The logo has to be on disk at `public/logo.jpg`. A git checkout has it. The Docker image copies it in, so rebuild the image after pulling this version.
 
 On the home server, after the site deploy that includes this API:
@@ -192,7 +204,7 @@ sudo systemctl restart shop-notes-render.service
 sudo systemctl status shop-notes-render.service
 ```
 
-`npm ci` is not required for this change. The unit file did not change, so `daemon-reload` is not required. Docker instead:
+`npm ci` is not required for the intro or the end screen. The unit file did not change, so `daemon-reload` is not required. Docker instead:
 
 ```bash
 docker build -f worker/Dockerfile -t shop-notes-render .

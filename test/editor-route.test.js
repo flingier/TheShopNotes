@@ -151,7 +151,9 @@ describe("project editor routing", () => {
       assert.equal(project.description, doc.description);
       assert.equal(project.status, "preview");
       assert.equal(project.cover.src, doc.cover.src);
-      assert.deepEqual(project.steps, []);
+      assert.equal(project.steps.length, 1);
+      assert.equal(project.steps[0].title, "Final step");
+      assert.equal(project.steps[0].kind, "endscreen");
       assert.equal(project.render.status, "idle");
     }
     assert.throws(() => editorProject(undefined), (error) => error.status === 502);

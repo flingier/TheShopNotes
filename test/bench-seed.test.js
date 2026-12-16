@@ -44,6 +44,20 @@ function schemaDb() {
       statements.push(compact);
       if (compact.startsWith("CREATE TABLE IF NOT EXISTS projects")) return [];
       if (compact.startsWith("CREATE TABLE IF NOT EXISTS schema_seeds")) return [];
+      if (compact.startsWith("INSERT INTO schema_seeds")) {
+        if (seeds.has(params[0])) return [];
+        seeds.add(params[0]);
+        return [{ id: params[0] }];
+      }
+      if (compact.startsWith("SELECT id, document FROM projects")) {
+        return [...projects.entries()].map(([id, document]) => ({ id, document }));
+      }
+      if (compact.startsWith("UPDATE projects")) {
+        const id = params[0];
+        const doc = JSON.parse(params[1]);
+        projects.set(id, doc);
+        return [{ id }];
+      }
       if (!compact.startsWith("WITH claim AS")) throw new Error(`Unexpected SQL: ${compact}`);
       if (!compact.includes("INSERT INTO schema_seeds (id)")) throw new Error("missing seed insert");
       if (!compact.includes("INSERT INTO projects")) throw new Error("missing project insert");

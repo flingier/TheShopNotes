@@ -186,7 +186,7 @@ async function normalizeVideo(source, dest) {
   await runProcess(ffmpegBin(), args);
 }
 
-export async function renderSegments({ segments, resolveVideo, workDir, seconds = titleCardSeconds() }) {
+export async function renderSegments({ segments, resolveVideo, resolveEndScreen, workDir, seconds = titleCardSeconds() }) {
   if (!Array.isArray(segments) || segments.length < 2) {
     throw new Error("The render plan is missing its intro or ending.");
   }
@@ -203,6 +203,11 @@ export async function renderSegments({ segments, resolveVideo, workDir, seconds 
       const source = await resolveVideo(segment.pathname, index);
       await normalizeVideo(source, dest);
       notes.push(`video: ${segment.label || segment.pathname}`);
+    } else if (segment.type === "endscreen") {
+      if (typeof resolveEndScreen !== "function") throw new Error("The end screen is not available.");
+      const source = await resolveEndScreen();
+      await normalizeVideo(source, dest);
+      notes.push("end screen");
     } else {
       throw new Error("The render plan has a segment without a video.");
     }

@@ -136,8 +136,9 @@ describe("projects", { concurrency: false }, () => {
     assert.equal(plan.ok, true);
     assert.deepEqual(
       plan.segments.map((segment) => segment.type),
-      ["video", "title", "video", "video", "video"],
+      ["video", "title", "video", "video", "video", "endscreen"],
     );
+    assert.equal(plan.segments.at(-1).label, "end-screen");
     assert.equal(plan.segments[1].title, "Wings");
     assert.equal(blankRender().status, "idle");
   });
@@ -310,17 +311,17 @@ describe("projects", { concurrency: false }, () => {
     const steps = second.payload.project.steps;
     assert.deepEqual(
       steps.map((step) => step.title),
-      ["Frame", "Wheels"],
+      ["Frame", "Wheels", "Final step"],
     );
     const reversed = await request({
       method: "POST",
       path: `/api/projects/${id}/reorder`,
       headers: { "Content-Type": "application/json", Cookie: cookie },
-      body: JSON.stringify({ ids: [steps[1].id, steps[0].id] }),
+      body: JSON.stringify({ ids: [steps[1].id, steps[0].id, steps[2].id] }),
     });
     assert.deepEqual(
       reversed.payload.project.steps.map((step) => step.title),
-      ["Wheels", "Frame"],
+      ["Wheels", "Frame", "Final step"],
     );
     const removed = await request({
       method: "DELETE",
@@ -329,7 +330,7 @@ describe("projects", { concurrency: false }, () => {
     });
     assert.deepEqual(
       removed.payload.project.steps.map((step) => step.title),
-      ["Frame"],
+      ["Frame", "Final step"],
     );
     assert.equal(first.status, 201);
   });
@@ -431,7 +432,7 @@ describe("projects", { concurrency: false }, () => {
     assert.equal(claim.payload.job.kind, "render");
     assert.deepEqual(
       claim.payload.job.segments.map((segment) => segment.type),
-      ["video", "title", "video", "video"],
+      ["video", "title", "video", "video", "endscreen"],
     );
     const again = await request({
       method: "POST",

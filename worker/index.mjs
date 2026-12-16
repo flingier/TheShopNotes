@@ -7,7 +7,7 @@ import { blobConfigured, putFile } from "../lib/blobs.js";
 import { loadLocalEnv } from "../lib/env.js";
 import { introOutputPath } from "../lib/intro.js";
 import { renderOutputPath } from "../lib/projects.js";
-import { renderIntroVideo } from "./intro.mjs";
+import { renderEndScreen, renderIntroVideo } from "./intro.mjs";
 import { renderSegments } from "./render.mjs";
 import { publishToYouTube } from "./youtube.mjs";
 
@@ -165,6 +165,7 @@ async function runRender(job) {
         await download(pathname, dest);
         return dest;
       },
+      resolveEndScreen: () => renderEndScreen(),
     });
     const pathname = await uploadOutput(job.projectId, job.jobId, result.output);
     await report(job, { status: "preview", outputPathname: pathname, log: result.log });
