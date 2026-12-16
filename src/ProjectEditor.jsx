@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { editorCoverSrc } from "../lib/cover.js";
 import Shell from "./Shell.jsx";
 import { api, uploadVideo } from "./upload.js";
-import { usePageMeta, useRequireAdmin } from "./useSession.js";
+import { sessionWaitMessage, usePageMeta, useRequireAdmin } from "./useSession.js";
 
 const ACTIVE = new Set(["queued", "rendering", "publishing"]);
 const STATUS = {
@@ -202,7 +202,7 @@ function Editor({ id }) {
     return (
       <section className="wrap auth-wrap">
         <p className="waiting waiting-on-navy">
-          {session.status === "loading" ? "Checking session." : "Redirecting to log in."}
+          {sessionWaitMessage(session)}
         </p>
       </section>
     );

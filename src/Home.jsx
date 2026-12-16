@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { chooseBenchCards } from "./bench-cards.js";
+import { benchCardActions, chooseBenchCards } from "./bench-cards.js";
 import { benchProjects, channel, notes } from "./notes.js";
 import Shell from "./Shell.jsx";
-import { useSession } from "./useSession.js";
+import { isAdminSession, useSession } from "./useSession.js";
 
 const intro = notes[0];
 
@@ -13,6 +13,7 @@ const STATUS_LABEL = {
 
 function BenchCards() {
   const session = useSession();
+  const admin = isAdminSession(session);
   const [cards, setCards] = useState(benchProjects);
   const [live, setLive] = useState(false);
 
@@ -41,14 +42,13 @@ function BenchCards() {
   return (
     <ul className="bench">
       {items.map((project) => {
-        const linked = live && project.status === "public";
-        const editable = live && session.username && project.status === "preview";
+        const { openHref, editHref } = benchCardActions(project, { live, admin });
         const image = project.image;
         const cover = project.coverPathname
           ? `/api/media?pathname=${encodeURIComponent(project.coverPathname)}`
           : "";
-        const body = (
-          <>
+        return (
+          <li key={project.id} className="sheet project-card">
             {image ? (
               <img
                 src={image.src}
@@ -65,26 +65,21 @@ function BenchCards() {
               <p className="project-status">{STATUS_LABEL[project.status] || project.status}</p>
               <h3>{project.title}</h3>
               <p>{project.description}</p>
-              {editable ? (
-                <a className="text-link" href={`/admin/projects/${project.id}`}>
-                  Edit
-                </a>
+              {openHref || editHref ? (
+                <p className="card-actions">
+                  {openHref ? (
+                    <a className="text-link" href={openHref}>
+                      Open
+                    </a>
+                  ) : null}
+                  {editHref ? (
+                    <a className="text-link" href={editHref}>
+                      Edit
+                    </a>
+                  ) : null}
+                </p>
               ) : null}
             </div>
-          </>
-        );
-        if (linked) {
-          return (
-            <li key={project.id}>
-              <a className="sheet project-card" href={`/projects/${project.id}`}>
-                {body}
-              </a>
-            </li>
-          );
-        }
-        return (
-          <li key={project.id} className="sheet project-card">
-            {body}
           </li>
         );
       })}
@@ -93,6 +88,8 @@ function BenchCards() {
 }
 
 export default function Home() {
+  const loggedIn = isAdminSession(useSession());
+
   return (
     <Shell>
       <section className="wrap hero-wrap" id="top">
@@ -109,9 +106,11 @@ export default function Home() {
             <a className="button button-navy" href="#intro">
               Watch the intro
             </a>
-            <a className="button button-line" href="/projects">
-              Projects
-            </a>
+            {loggedIn ? (
+              <a className="button button-line" href="/projects">
+                Projects
+              </a>
+            ) : null}
             <a
               className="button button-line"
               href={channel.subscribeUrl}

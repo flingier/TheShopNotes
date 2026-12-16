@@ -8,3 +8,15 @@ export function chooseBenchCards(projects) {
   }
   return { cards: benchProjects, live: false };
 }
+
+export function benchCardActions(card, { live = false, admin = false } = {}) {
+  if (!live || !card || typeof card.id !== "string" || card.id === "") {
+    return { openHref: null, editHref: null };
+  }
+  const openHref = card.status === "public" ? `/projects/${card.id}` : null;
+  const editHref =
+    admin && (card.status === "public" || card.status === "preview")
+      ? `/admin/projects/${card.id}`
+      : null;
+  return { openHref, editHref };
+}

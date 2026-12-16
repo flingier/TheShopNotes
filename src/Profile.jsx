@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Shell from "./Shell.jsx";
-import { usePageMeta, useSession } from "./useSession.js";
+import { sessionWaitMessage, usePageMeta, useSession } from "./useSession.js";
 
 const STORE_UNCONFIGURED =
   "A private Vercel Blob store is not connected, so a new password cannot be saved on this deployment yet. Set BLOB_ACCESS=private, or connect a store so BLOB_STORE_ID is set.";
@@ -27,10 +27,11 @@ function ProfilePanel() {
   usePageMeta("Profile — The Shop Notes");
 
   useEffect(() => {
+    if (session.signedOut) return;
     if (session.status === "ready" && !session.username) {
       window.location.replace("/login?next=%2Fprofile");
     }
-  }, [session.status, session.username]);
+  }, [session.status, session.username, session.signedOut]);
 
   function openModal() {
     setFormError("");
@@ -124,7 +125,7 @@ function ProfilePanel() {
           </>
         ) : (
           <p className="summary">
-            {session.status === "loading" ? "Checking session." : "Redirecting to log in."}
+            {sessionWaitMessage(session)}
           </p>
         )}
         <a className="text-link" href="/admin">

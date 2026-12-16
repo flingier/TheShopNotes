@@ -145,7 +145,8 @@ a {
 
 .nav > a:not(.button):hover,
 .nav-menu-button:hover,
-.nav-menu-panel a:hover {
+.nav-menu-panel a:hover,
+.nav-menu-action:hover:not([aria-disabled="true"]) {
   color: var(--gold);
 }
 
@@ -196,14 +197,43 @@ a {
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
 }
 
-.nav-menu-panel a {
+.nav-menu-panel a,
+.nav-menu-action {
   display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
   padding: 10px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
   font-family: var(--mono);
   font-size: 0.78rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+  text-align: left;
   text-decoration: none;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.nav-menu-action {
+  margin-top: 4px;
+  border-top: 1px solid rgba(224, 163, 58, 0.28);
+}
+
+.nav-menu-action[aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.65;
+}
+
+.nav-menu-error {
+  margin: 4px 12px 8px;
+  color: #ffd7cc;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
 }
 
 .nav-menu-panel a[aria-current="page"] {
@@ -555,7 +585,19 @@ a.project-card {
   color: var(--gold-deep);
 }
 
-.project-copy p:not(.project-status) {
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  align-items: baseline;
+  margin-top: 18px;
+}
+
+.card-actions .text-link {
+  margin-top: 0;
+}
+
+.project-copy p:not(.project-status):not(.card-actions) {
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
