@@ -2,18 +2,24 @@ import { useEffect, useState } from "react";
 import { channel } from "./notes.js";
 import Shell from "./Shell.jsx";
 import { api } from "./upload.js";
-import { useDocumentTitle, useSession } from "./useSession.js";
+import { isAdminSession, useDocumentTitle, useSession } from "./useSession.js";
 
-function Missing({ message = "That project is not available." }) {
+function Missing({ message = "That project is not available.", showIndex = false }) {
   return (
     <section className="wrap auth-wrap">
       <div className="sheet auth-sheet">
         <p className="kicker">Projects</p>
         <h1>Not in the book.</h1>
         <p className="summary">{message}</p>
-        <a className="text-link" href="/projects">
-          All projects
-        </a>
+        {showIndex ? (
+          <a className="text-link" href="/projects">
+            All projects
+          </a>
+        ) : (
+          <a className="text-link" href="/#bench">
+            The bench
+          </a>
+        )}
       </div>
     </section>
   );
@@ -94,7 +100,7 @@ export function ProjectPage({ id }) {
   return (
     <Shell>
       {missing ? (
-        <Missing />
+        <Missing showIndex={isAdminSession(session)} />
       ) : !project ? (
         <section className="wrap auth-wrap">
           <p className="waiting waiting-on-navy">Opening the project.</p>

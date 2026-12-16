@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { chooseBenchCards } from "../src/bench-cards.js";
+import { benchCardActions, chooseBenchCards } from "../src/bench-cards.js";
+import { toBenchCard } from "../lib/projects.js";
 import { benchProjects } from "../src/notes.js";
 
 const live = [
@@ -38,5 +39,73 @@ describe("bench cards", () => {
     assert.equal(chosen.live, true);
     assert.equal(chosen.cards, live);
     assert.equal(chosen.cards[0].title, "Wing rib");
+  });
+
+  test("visitors get Open on public cards and nothing on preview cards", () => {
+    const preview = { id: "preview-id", status: "preview" };
+    const published = { id: "public-id", status: "public" };
+    assert.deepEqual(benchCardActions(preview, { live: true, admin: false }), {
+      openHref: null,
+      editHref: null,
+    });
+    assert.deepEqual(benchCardActions(published, { live: true, admin: false }), {
+      openHref: "/projects/public-id",
+      editHref: null,
+    });
+    assert.deepEqual(benchCardActions(preview, { live: false, admin: true }), {
+      openHref: null,
+      editHref: null,
+    });
+    assert.deepEqual(benchCardActions({ id: "", status: "public" }, { live: true, admin: false }), {
+      openHref: null,
+      editHref: null,
+    });
+  });
+
+  test("an admin session can edit bench cards and still open public ones", () => {
+    const preview = { id: "preview-id", status: "preview" };
+    const published = { id: "public-id", status: "public" };
+    assert.deepEqual(benchCardActions(preview, { live: true, admin: true }), {
+      openHref: null,
+      editHref: "/admin/projects/preview-id",
+    });
+    assert.deepEqual(benchCardActions(published, { live: true, admin: true }), {
+      openHref: "/projects/public-id",
+      editHref: "/admin/projects/public-id",
+    });
+    assert.deepEqual(benchCardActions({ id: "x", status: "private" }, { live: true, admin: true }), {
+      openHref: null,
+      editHref: null,
+    });
+  });
+
+  test("a preview bench card does not carry editor or video fields", () => {
+    const card = toBenchCard({
+      id: "11111111-1111-4111-8111-111111111111",
+      title: "Hull",
+      description: "Preview only.",
+      status: "preview",
+      cover: { pathname: "projects/secret/cover/drawing.webp" },
+      intro: { pathname: "secret-intro" },
+      ending: { pathname: "secret-ending" },
+      steps: [{ id: "step", title: "Cut", video: { pathname: "secret-video" } }],
+      render: {
+        status: "idle",
+        youtubeUrl: "https://www.youtube.com/watch?v=secretvid1",
+        log: "secret-log",
+      },
+    });
+    assert.deepEqual(card, {
+      id: "11111111-1111-4111-8111-111111111111",
+      title: "Hull",
+      description: "Preview only.",
+      status: "preview",
+      coverPathname: "projects/secret/cover/drawing.webp",
+    });
+    const serialized = JSON.stringify(card);
+    assert.equal(serialized.includes("secret-intro"), false);
+    assert.equal(serialized.includes("secret-video"), false);
+    assert.equal(serialized.includes("secretvid1"), false);
+    assert.equal(serialized.includes("secret-log"), false);
   });
 });

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import Shell from "./Shell.jsx";
 import { api } from "./upload.js";
-import { usePageMeta, useRequireAdmin } from "./useSession.js";
+import { sessionWaitMessage, usePageMeta, useRequireAdmin } from "./useSession.js";
 
 const STATUS = {
   idle: "Not rendered",
@@ -67,13 +67,7 @@ function AdminHome() {
     setError("");
     setPending(true);
     try {
-      const response = await fetch("/api/logout", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { Accept: "application/json" },
-      });
-      if (!response.ok) throw new Error("Could not log out. Try again.");
-      window.location.assign("/");
+      await session.signOut();
     } catch (err) {
       setError(err.message);
       setPending(false);
@@ -87,7 +81,7 @@ function AdminHome() {
           <p className="kicker">Admin</p>
           <h1>Admin</h1>
           <p className="summary">
-            {session.status === "loading" ? "Checking session." : "Redirecting to log in."}
+            {sessionWaitMessage(session)}
           </p>
         </div>
       </section>

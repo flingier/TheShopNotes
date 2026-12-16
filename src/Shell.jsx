@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { channel } from "./notes.js";
-import { useSession } from "./useSession.js";
+import { isAdminSession, useSession } from "./useSession.js";
 
 function AdminMenu({ path }) {
+  const session = useSession();
   const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
   const rootRef = useRef(null);
+  const pendingRef = useRef(false);
   const onAdminArea = path === "/admin" || path.startsWith("/admin/");
   const onProfile = path === "/profile";
   const inAdmin = onAdminArea || onProfile;
@@ -25,11 +29,26 @@ function AdminMenu({ path }) {
     };
   }, [open]);
 
+  async function onLogout() {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    setError("");
+    setPending(true);
+    try {
+      await session.signOut();
+    } catch (err) {
+      pendingRef.current = false;
+      setPending(false);
+      setError(err instanceof Error && err.message ? err.message : "Could not log out. Try again.");
+    }
+  }
+
   return (
     <div
       className="nav-menu"
       ref={rootRef}
       onBlur={(event) => {
+        if (pendingRef.current) return;
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
@@ -51,6 +70,21 @@ function AdminMenu({ path }) {
           <a role="menuitem" href="/profile" aria-current={onProfile ? "page" : undefined}>
             Profile
           </a>
+          <button
+            type="button"
+            role="menuitem"
+            className="nav-menu-action"
+            onClick={onLogout}
+            aria-disabled={pending || undefined}
+            aria-busy={pending || undefined}
+          >
+            Log out
+          </button>
+          {error ? (
+            <p className="nav-menu-error" role="alert">
+              {error}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -68,7 +102,7 @@ export default function Shell({ children, skip = "Skip to the notes" }) {
   const onHome = path === "/";
   const onProjects = path === "/projects" || path.startsWith("/projects/");
   const onAdmin = path === "/admin" || path.startsWith("/admin/");
-  const loggedIn = session.status === "ready" && Boolean(session.username);
+  const loggedIn = isAdminSession(session);
   const authHref = loggedIn ? "/admin" : "/login";
   const authLabel = loggedIn ? "Admin" : "Log in";
   const authCurrent = (path === "/login" && !loggedIn) || (onAdmin && loggedIn);
@@ -90,9 +124,11 @@ export default function Shell({ children, skip = "Skip to the notes" }) {
           <nav className="nav" aria-label="Page">
             <a href={onHome ? "#intro" : "/#intro"}>Notes</a>
             <a href={onHome ? "#bench" : "/#bench"}>The bench</a>
-            <a href="/projects" aria-current={onProjects ? "page" : undefined}>
-              Projects
-            </a>
+            {loggedIn ? (
+              <a href="/projects" aria-current={onProjects ? "page" : undefined}>
+                Projects
+              </a>
+            ) : null}
             {loggedIn ? (
               <AdminMenu path={path} />
             ) : (

@@ -1,4 +1,4 @@
-import { createContext, createElement, useContext, useEffect, useState } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useState } from "react";
 
 const SessionContext = createContext(null);
 
@@ -11,6 +11,44 @@ export function useSession() {
   const session = useContext(SessionContext);
   if (!session) throw new Error("SessionProvider is missing.");
   return session;
+}
+
+export function isAdminSession(session) {
+  return session.status === "ready" && Boolean(session.username);
+}
+
+export function loggedOutSession() {
+  return { status: "ready", username: null, passwordStore: null, signedOut: true };
+}
+
+export function sessionWaitMessage(session) {
+  if (session.signedOut) return "Logging out.";
+  if (session.status === "loading") return "Checking session.";
+  return "Redirecting to log in.";
+}
+
+export async function requestLogout(fetchImpl = globalThis.fetch) {
+  let response;
+  try {
+    response = await fetchImpl("/api/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+  } catch {
+    throw new Error("Could not log out. Try again.");
+  }
+  if (!response.ok) {
+    let message = "Could not log out. Try again.";
+    try {
+      const data = await response.json();
+      if (data && typeof data.error === "string" && data.error) message = data.error;
+    } catch {
+      message = "Could not log out. Try again.";
+    }
+    throw new Error(message);
+  }
+  return loggedOutSession();
 }
 
 function useSessionLoader() {
@@ -50,16 +88,23 @@ function useSessionLoader() {
     };
   }, []);
 
-  return session;
+  const signOut = useCallback(async () => {
+    const next = await requestLogout();
+    setSession(next);
+    window.location.assign("/");
+  }, []);
+
+  return { ...session, signOut };
 }
 
 export function useRequireAdmin() {
   const session = useSession();
   useEffect(() => {
+    if (session.signedOut) return;
     if (session.status !== "ready" || session.username) return;
     const next = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
     window.location.replace(`/login?next=${next}`);
-  }, [session.status, session.username]);
+  }, [session.status, session.username, session.signedOut]);
   return session;
 }
 
