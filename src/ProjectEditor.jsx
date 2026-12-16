@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { editorCoverSrc } from "../lib/cover.js";
 import Shell from "./Shell.jsx";
 import { api, uploadVideo } from "./upload.js";
 import { usePageMeta, useRequireAdmin } from "./useSession.js";
@@ -32,7 +33,20 @@ function formatBytes(size) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function VideoField({ label, inputId, asset, accept, progress, disabled, onFile, onClear }) {
+function assetSummary(asset, empty) {
+  if (asset?.filename) {
+    return (
+      <>
+        {asset.filename}
+        {asset.size ? ` · ${formatBytes(asset.size)}` : ""}
+      </>
+    );
+  }
+  if (typeof asset?.src === "string") return asset.src.split("/").pop() || empty;
+  return empty;
+}
+
+function VideoField({ label, inputId, asset, accept, progress, disabled, onFile, onClear, empty = "No video yet." }) {
   return (
     <div className="video-field">
       <label className="field" htmlFor={inputId}>
@@ -50,14 +64,7 @@ function VideoField({ label, inputId, asset, accept, progress, disabled, onFile,
         />
       </label>
       <p className="hint">
-        {asset ? (
-          <>
-            {asset.filename}
-            {asset.size ? ` · ${formatBytes(asset.size)}` : ""}
-          </>
-        ) : (
-          "No video yet."
-        )}
+        {assetSummary(asset, empty)}
         {asset && onClear ? (
           <button className="text-button" type="button" onClick={onClear} disabled={disabled}>
             Remove
@@ -189,6 +196,7 @@ function Editor({ id }) {
 
   const busy = pending || (project && ACTIVE.has(project.render.status));
   const render = project?.render;
+  const drawing = editorCoverSrc(project?.cover);
 
   if (!session.username) {
     return (
@@ -274,10 +282,20 @@ function Editor({ id }) {
           </button>
         </form>
 
+        {drawing ? (
+          <img
+            className="cover-preview"
+            src={drawing.src}
+            width={drawing.width}
+            height={drawing.height}
+            alt={drawing.alt}
+          />
+        ) : null}
         <VideoField
           label="Cover image"
           inputId="cover-file"
           asset={project.cover}
+          empty="No image yet."
           accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
           progress={progress?.slot === "cover" ? progress.value : null}
           disabled={busy}

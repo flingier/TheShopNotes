@@ -892,6 +892,17 @@ button.button:disabled {
   margin: 0;
 }
 
+.cover-preview {
+  display: block;
+  width: min(100%, 28rem);
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  margin-top: 22px;
+  border: 1px solid rgba(23, 32, 51, 0.2);
+  background: #e7eef6;
+}
+
 .video-field {
   margin-top: 18px;
 }

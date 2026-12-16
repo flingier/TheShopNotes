@@ -18,15 +18,15 @@ export const notes = [
   },
 ];
 
-// Static cards used when project storage is not configured.
-// id, title, and description match a bench card from the API.
+// Shown when the bench request fails or storage has no preview or public projects.
+// Titles, descriptions, and drawings match the one-time database seed.
 export const benchProjects = [
   {
     id: "ekranoplan",
     title: "Ekranoplan",
     description:
       "A 1.5 m wingspan radio-controlled ekranoplan. Stepped hull, wingtip floats, twin rear ducted fans, and a T-tail.",
-    status: "In design",
+    status: "preview",
     image: {
       src: "/bench/ekranoplan.webp",
       width: 1280,
@@ -39,7 +39,7 @@ export const benchProjects = [
     title: "High-pivot mountain bike",
     description:
       "A full-suspension enduro mountain bike with a high main pivot and an idler pulley.",
-    status: "In design",
+    status: "preview",
     image: {
       src: "/bench/high-pivot-mountain-bike.webp",
       width: 1280,
@@ -51,7 +51,7 @@ export const benchProjects = [
     id: "jetboard",
     title: "Jetboard",
     description: "A motorized electric jetboard, a jet-powered surfboard.",
-    status: "In design",
+    status: "preview",
     image: {
       src: "/bench/jetboard.webp",
       width: 1280,
@@ -63,7 +63,7 @@ export const benchProjects = [
     id: "lawn-robot",
     title: "Lawn robot",
     description: "A tracked robotic lawn mower with a large front mower deck.",
-    status: "In design",
+    status: "preview",
     image: {
       src: "/bench/lawn-robot.webp",
       width: 1280,
