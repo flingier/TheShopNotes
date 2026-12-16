@@ -1,4 +1,5 @@
 import Admin from "./Admin.jsx";
+import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import Home from "./Home.jsx";
 import Login from "./Login.jsx";
 import PasswordHash from "./PasswordHash.jsx";
@@ -49,7 +50,9 @@ function Routes() {
 export default function App() {
   return (
     <SessionProvider>
-      <Routes />
+      <ErrorBoundary>
+        <Routes />
+      </ErrorBoundary>
     </SessionProvider>
   );
 }

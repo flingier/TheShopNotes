@@ -9,11 +9,13 @@ import login from "../api/login.js";
 import { handleMedia } from "../lib/media-http.js";
 import { handleBench, handleProjects } from "../lib/project-http.js";
 import { buildRenderPlan } from "../lib/render-plan.js";
-import { createFileStore, setStoreForTests } from "../lib/store.js";
+import { createFileStore, getStore, setStoreForTests } from "../lib/store.js";
 import { handleLocalUpload, handleUploadRoute, handleWorkerOutput } from "../lib/upload-http.js";
 import { handleWorker } from "../lib/worker-http.js";
 import { hashPassword } from "../lib/password.js";
+import { BENCH_PROJECT_IDS, seedBenchProjects } from "../lib/bench-seed.js";
 import { blankRender } from "../lib/projects.js";
+import { editorProject } from "../src/editor-state.js";
 
 const PASSWORD = "correct horse battery staple";
 const SECRET = "test-session-secret-should-be-long-enough";
@@ -537,6 +539,45 @@ describe("projects", { concurrency: false }, () => {
     assert.equal(deleted.status, 200);
     const gone = await request({ path: `/api/projects/${id}`, headers: { Cookie: cookie } });
     assert.equal(gone.status, 404);
+  });
+
+  test("the four seeded projects open and save from the editor API", async () => {
+    await seedBenchProjects(getStore());
+    const cookie = await loginCookie();
+    const ids = Object.values(BENCH_PROJECT_IDS);
+    assert.equal(ids.length, 4);
+    for (const id of ids) {
+      const opened = await request({ path: `/api/projects/${id}`, headers: { Cookie: cookie } });
+      assert.equal(opened.status, 200, opened.raw.toString());
+      const project = editorProject(opened.payload.project);
+      assert.equal(typeof project.title, "string");
+      assert.equal(project.title.length > 0, true);
+      assert.ok(Array.isArray(project.steps));
+      assert.equal(project.render.status, "idle");
+      assert.equal(project.status, "preview");
+      const hidden = await request({ path: `/api/projects/${id}` });
+      assert.equal(hidden.status, 404);
+    }
+
+    const lawn = BENCH_PROJECT_IDS["lawn-robot"];
+    const saved = await request({
+      method: "PATCH",
+      path: `/api/projects/${lawn}`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        title: "Lawn robot",
+        description: "Deck still on the front.",
+        status: "preview",
+      }),
+    });
+    assert.equal(saved.status, 200, saved.raw.toString());
+    assert.equal(saved.payload.project.description, "Deck still on the front.");
+    assert.equal(saved.payload.project.cover.src, "/bench/lawn-robot.webp");
+    assert.equal(editorProject(saved.payload.project).title, "Lawn robot");
+
+    const again = await request({ path: `/api/projects/${lawn}`, headers: { Cookie: cookie } });
+    assert.equal(again.payload.project.description, "Deck still on the front.");
+    assert.equal(again.payload.project.status, "preview");
   });
 
   test("the worker keeps polling when nothing is queued", async () => {

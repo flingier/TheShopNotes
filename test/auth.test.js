@@ -212,6 +212,11 @@ describe("auth", { concurrency: false }, () => {
     assert.equal(safeNext("//evil.example"), "/admin");
     assert.equal(safeNext("/login"), "/admin");
     assert.equal(safeNext("/%2F%2Fevil.example"), "/admin");
+    assert.equal(
+      safeNext("/admin/projects/b1000004-b004-4004-8004-000000000004"),
+      "/admin/projects/b1000004-b004-4004-8004-000000000004",
+    );
+    assert.equal(safeNext("https://theshopnotes.com/admin/projects/b1000004-b004-4004-8004-000000000004"), "/admin");
   });
 
   test("client source does not mention credential env vars", () => {

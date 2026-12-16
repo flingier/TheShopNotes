@@ -1,3 +1,28 @@
+export async function readApiResult(response) {
+  const header = response.headers?.get?.("content-type") || response.headers?.["content-type"] || "";
+  const type = String(header).toLowerCase();
+  let data = null;
+  if (type.includes("json")) {
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+  }
+  if (!response.ok) {
+    const message = data && typeof data.error === "string" && data.error ? data.error : "Request failed.";
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    const error = new Error("The server returned a page instead of data.");
+    error.status = response.status || 502;
+    throw error;
+  }
+  return data;
+}
+
 export async function api(path, options = {}) {
   const headers = { Accept: "application/json", ...(options.headers || {}) };
   if (options.body != null) headers["Content-Type"] = "application/json";
@@ -6,13 +31,7 @@ export async function api(path, options = {}) {
     ...options,
     headers,
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(data.error || "Request failed.");
-    error.status = response.status;
-    throw error;
-  }
-  return data;
+  return readApiResult(response);
 }
 
 function safeFileName(name) {
