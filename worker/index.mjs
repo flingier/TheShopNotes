@@ -21,7 +21,7 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
 function siteUrl() {
   const value = (process.env.SITE_URL || "").trim().replace(/\/$/, "");
   if (!/^https?:\/\//.test(value)) {
-    throw new Error("Set SITE_URL to the site origin, for example https://theshopnotes.com.");
+    throw new Error("Set SITE_URL to the final canonical origin, for example https://www.theshopnotes.com.");
   }
   return value;
 }
@@ -30,6 +30,13 @@ function workerToken() {
   const value = (process.env.WORKER_TOKEN || "").trim();
   if (value.length < 32) throw new Error("Set WORKER_TOKEN to at least 32 characters.");
   return value;
+}
+
+function noteRedirectedAuth(response) {
+  if (response.status !== 401 || !response.redirected) return;
+  console.error(
+    "[render] 401 after a redirect. SITE_URL must be the final canonical origin (https://www.theshopnotes.com). A cross-origin redirect drops the Authorization header.",
+  );
 }
 
 async function api(path, { method = "GET", body, headers = {} } = {}) {
@@ -51,7 +58,10 @@ async function api(path, { method = "GET", body, headers = {} } = {}) {
       data = { error: text.slice(0, 300) };
     }
   }
-  if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+  if (!response.ok) {
+    noteRedirectedAuth(response);
+    throw new Error(data.error || `Request failed (${response.status}).`);
+  }
   return data;
 }
 
@@ -63,6 +73,7 @@ async function download(pathname, dest) {
     redirect: "follow",
   });
   if (!response.ok || !response.body) {
+    noteRedirectedAuth(response);
     throw new Error(`Could not download a source video (${response.status}).`);
   }
   const { createWriteStream } = await import("node:fs");
@@ -89,7 +100,10 @@ async function uploadOutput(projectId, jobId, file) {
     duplex: "half",
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `Upload failed (${response.status}).`);
+  if (!response.ok) {
+    noteRedirectedAuth(response);
+    throw new Error(data.error || `Upload failed (${response.status}).`);
+  }
   return data.pathname;
 }
 

@@ -134,7 +134,7 @@ WORKER_TOKEN=paste-a-long-random-value
 
 ### Render worker on the home server
 
-Rendering does not run on Vercel. The worker runs on the owner's Linux machine at `192.168.3.209`. It only makes outbound connections: it polls `https://theshopnotes.com`, downloads sources, uploads the finished file to Blob, and calls the YouTube API. Do not open an inbound port for it.
+Rendering does not run on Vercel. The worker runs on the owner's Linux machine at `192.168.3.209`. It only makes outbound connections: it polls `https://www.theshopnotes.com`, downloads sources, uploads the finished file to Blob, and calls the YouTube API. Do not open an inbound port for it.
 
 Install Node.js 22, ffmpeg, and DejaVu fonts, then clone the repo:
 
@@ -150,7 +150,7 @@ npm ci
 
 If the distro Node is older than 20, install Node 22 from NodeSource or use the Docker image below instead.
 
-Copy `worker/env.example` to `/etc/shop-notes-worker.env` and fill it in. `chmod 600` that file. `SITE_URL` is `https://theshopnotes.com`. `WORKER_TOKEN` matches Vercel. `BLOB_READ_WRITE_TOKEN` and `BLOB_ACCESS` match the store. Leave `YOUTUBE_MOCK` unset on the real server.
+Copy `worker/env.example` to `/etc/shop-notes-worker.env` and fill it in. `chmod 600` that file. `SITE_URL` is `https://www.theshopnotes.com`. It must be the final canonical origin: `https://theshopnotes.com` returns a 308 redirect to the `www` host, and Node's `fetch` drops the `Authorization` header on that cross-origin redirect, so the worker gets 401. `WORKER_TOKEN` matches Vercel. `BLOB_READ_WRITE_TOKEN` and `BLOB_ACCESS` match the store. Leave `YOUTUBE_MOCK` unset on the real server.
 
 Install the service:
 
@@ -184,7 +184,23 @@ cd /opt/the-shop-notes
 npm run youtube-oauth
 ```
 
-Open the printed URL on a machine that can reach `127.0.0.1:8765` (the home server itself, or an SSH tunnel). Sign in as the channel owner and accept the upload scope. The script writes `worker/youtube-token.json` and prints the refresh token. Put that value in `YOUTUBE_REFRESH_TOKEN`. Do not commit the json file.
+If port 8765 is already in use, set `YOUTUBE_OAUTH_PORT` to another port for that command:
+
+```bash
+YOUTUBE_OAUTH_PORT=8766 npm run youtube-oauth
+```
+
+Desktop-app OAuth clients accept any loopback port, so the redirect URI does not have to be registered again. A Web client must list the same `http://127.0.0.1:<port>/callback` as an authorized redirect URI.
+
+Open the printed URL on a machine that can reach `127.0.0.1` on that port (the home server itself, or an SSH tunnel). Sign in as the channel owner and accept the upload scope. The script writes `worker/youtube-token.json` and prints the refresh token. Put that value in `YOUTUBE_REFRESH_TOKEN`. Do not commit the json file.
+
+Without an SSH tunnel, the browser cannot reach the listener on the server. After you approve access, copy the `http://127.0.0.1:<port>/callback?...` URL from the browser's address bar and request it on the server:
+
+```bash
+curl 'http://127.0.0.1:8765/callback?code=...&state=...'
+```
+
+Use the port the script printed. The query string is the one Google put on the callback URL. Do not share that URL; it contains the one-time authorization code.
 
 `YOUTUBE_PRIVACY_STATUS` defaults to `public`. `YOUTUBE_CATEGORY_ID` defaults to `28` (Science & Technology). An unverified Google Cloud project is forced to upload as **private** until Google finishes a YouTube API audit, even when this worker asks for public. When that happens, the video id is still saved and the public page embeds it, but the watch page stays private until you flip it in YouTube Studio.
 
