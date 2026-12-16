@@ -245,7 +245,7 @@ test("worker renders a mixed project and a mock publish can be previewed", { tim
   assert.equal(Number(audio.sample_rate), 48000);
   assert.equal(audio.channels, 2);
   const duration = Number(info.format.duration);
-  assert.ok(duration > 3.2 && duration < 5.5, `duration ${duration}`);
+  assert.ok(duration > 6.2 && duration < 8.8, `duration ${duration}`);
 
   const approved = await request(port, {
     method: "POST",

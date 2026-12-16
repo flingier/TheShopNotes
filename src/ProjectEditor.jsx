@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { editorCoverSrc } from "../lib/cover.js";
+import { isFinalStep } from "../lib/final-step.js";
 import { editorProject } from "./editor-state.js";
 import Shell from "./Shell.jsx";
 import { api, uploadVideo } from "./upload.js";
@@ -466,18 +467,22 @@ function Editor({ id }) {
         </div>
         <p className="hint">
           A step with a title gets a title card before its video. Leave the title blank to cut straight to the video.
+          Final step stays last and is the end screen.
         </p>
         <ol className="steps">
-          {steps.map((step, index) => (
+          {steps.map((step, index) => {
+            const final = isFinalStep(step);
+            return (
             <li key={step.id} className="step-card">
-              <p className="kicker">Step {index + 1}</p>
+              <p className="kicker">{final ? "End screen" : `Step ${index + 1}`}</p>
               <label className="field" htmlFor={`step-title-${step.id}`}>
                 <span>Title</span>
                 <input
                   id={`step-title-${step.id}`}
                   maxLength={120}
                   value={textValue(step.title)}
-                  disabled={busy}
+                  disabled={busy || final}
+                  readOnly={final}
                   onChange={(event) =>
                     setSteps((current) =>
                       current.map((item) => (item.id === step.id ? { ...item, title: event.target.value } : item)),
@@ -485,6 +490,12 @@ function Editor({ id }) {
                   }
                 />
               </label>
+              {final ? (
+                <p className="hint" id={`final-step-${step.id}`}>
+                  Plays the same end screen on every finished video. It cannot be renamed, moved, or removed.
+                </p>
+              ) : (
+                <>
               <label className="field" htmlFor={`step-subtitle-${step.id}`}>
                 <span>Subtitle</span>
                 <textarea
@@ -538,7 +549,7 @@ function Editor({ id }) {
                 <button
                   className="button button-line"
                   type="button"
-                  disabled={busy || index === steps.length - 1}
+                  disabled={busy || index === steps.length - 1 || isFinalStep(steps[index + 1])}
                   onClick={() => move(index, 1)}
                 >
                   Move down
@@ -557,8 +568,11 @@ function Editor({ id }) {
                   Remove step
                 </button>
               </div>
+                </>
+              )}
             </li>
-          ))}
+            );
+          })}
         </ol>
 
         <div className="section-head">
