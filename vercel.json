@@ -4,7 +4,7 @@
   "rewrites": [
     {
       "source": "/api/projects/:path+",
-      "destination": "/api/projects/[...path]?path=:path+"
+      "destination": "/api/projects/[...path]"
     },
     {
       "source": "/((?!api/).*)",
