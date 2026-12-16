@@ -15,6 +15,7 @@ import { handleWorker } from "../lib/worker-http.js";
 import { hashPassword } from "../lib/password.js";
 import { BENCH_PROJECT_IDS, seedBenchProjects } from "../lib/bench-seed.js";
 import { blankRender } from "../lib/projects.js";
+import { projectRequestParts } from "../lib/query.js";
 import { editorProject } from "../src/editor-state.js";
 
 const PASSWORD = "correct horse battery staple";
@@ -59,7 +60,10 @@ async function dispatch(req, res) {
   if (path === "/api/bench") return handleBench(req, res);
   if (path === "/api/projects") return handleProjects(req, res, []);
   if (path.startsWith("/api/projects/")) {
-    return handleProjects(req, res, path.slice("/api/projects/".length).split("/").filter(Boolean));
+    const params = new URLSearchParams((req.url || "").split("?")[1] || "");
+    const values = params.getAll("path");
+    req.query = { ...(req.query || {}), path: values.length > 1 ? values : values[0] };
+    return handleProjects(req, res, projectRequestParts(req));
   }
   res.writeHead(404);
   res.end();
@@ -565,7 +569,7 @@ describe("projects", { concurrency: false }, () => {
       path: `/api/projects/${lawn}`,
       headers: { "Content-Type": "application/json", Cookie: cookie },
       body: JSON.stringify({
-        title: "Lawn robot",
+        title: "Lawn robot mk2",
         description: "Deck still on the front.",
         status: "preview",
       }),
@@ -573,11 +577,66 @@ describe("projects", { concurrency: false }, () => {
     assert.equal(saved.status, 200, saved.raw.toString());
     assert.equal(saved.payload.project.description, "Deck still on the front.");
     assert.equal(saved.payload.project.cover.src, "/bench/lawn-robot.webp");
-    assert.equal(editorProject(saved.payload.project).title, "Lawn robot");
+    assert.equal(editorProject(saved.payload.project).title, "Lawn robot mk2");
 
-    const again = await request({ path: `/api/projects/${lawn}`, headers: { Cookie: cookie } });
-    assert.equal(again.payload.project.description, "Deck still on the front.");
-    assert.equal(again.payload.project.status, "preview");
+    const named = await request({ path: "/api/bench" });
+    const namedCard = named.payload.projects.find((item) => item.id === lawn);
+    assert.equal(namedCard.title, "Lawn robot mk2");
+    assert.equal(namedCard.description, "Deck still on the front.");
+    assert.equal(namedCard.image.src, "/bench/lawn-robot.webp");
+
+    const ticket = await request({
+      method: "POST",
+      path: "/api/upload",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        projectId: lawn,
+        role: "cover",
+        filename: "lawn.png",
+        contentType: "image/png",
+        size: 8,
+      }),
+    });
+    assert.equal(ticket.status, 200, ticket.raw.toString());
+    const put = await request({
+      method: "PUT",
+      path: "/api/local-upload",
+      headers: {
+        Authorization: `Bearer ${ticket.payload.token}`,
+        "Content-Type": "image/png",
+        "Content-Length": "8",
+      },
+      body: Buffer.from("png-data"),
+    });
+    assert.equal(put.status, 200, put.raw.toString());
+    const covered = await request({
+      method: "PATCH",
+      path: `/api/projects/${lawn}`,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        cover: {
+          pathname: ticket.payload.pathname,
+          filename: "lawn.png",
+          contentType: "image/png",
+        },
+      }),
+    });
+    assert.equal(covered.status, 200, covered.raw.toString());
+    const bench = await request({ path: "/api/bench" });
+    const card = bench.payload.projects.find((item) => item.id === lawn);
+    assert.equal(card.title, "Lawn robot mk2");
+    assert.equal(card.description, "Deck still on the front.");
+    assert.equal(card.coverPathname, ticket.payload.pathname);
+    assert.equal(card.image, undefined);
+
+    const ekranoplan = BENCH_PROJECT_IDS.ekranoplan;
+    const spaced = await request({
+      path: `/api/projects/[...path]?path=${encodeURIComponent(`${ekranoplan} `)}`,
+      headers: { Cookie: cookie },
+    });
+    assert.equal(spaced.status, 200, spaced.raw.toString());
+    assert.equal(spaced.payload.project.id, ekranoplan);
+    assert.equal(spaced.payload.project.title, "Ekranoplan");
   });
 
   test("the worker keeps polling when nothing is queued", async () => {

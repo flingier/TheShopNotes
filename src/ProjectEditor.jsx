@@ -275,7 +275,7 @@ function Editor({ id }) {
           }}
         >
           <label className="field" htmlFor="project-title">
-            <span>Title</span>
+            <span>Name</span>
             <input
               id="project-title"
               required
@@ -295,6 +295,39 @@ function Editor({ id }) {
               onChange={(event) => setMeta({ ...meta, description: event.target.value })}
             />
           </label>
+          {drawing ? (
+            <img
+              className="cover-preview"
+              id="project-image"
+              src={drawing.src}
+              width={drawing.width}
+              height={drawing.height}
+              alt={drawing.alt}
+            />
+          ) : null}
+          <VideoField
+            label="Image"
+            inputId="cover-file"
+            asset={project.cover}
+            empty="No image yet."
+            accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
+            progress={progress?.slot === "cover" ? progress.value : null}
+            disabled={busy}
+            onFile={(file) =>
+              uploadTo("cover", "cover", file, (asset) =>
+                api(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify({ cover: asset }) }),
+              )
+            }
+            onClear={() =>
+              run(async () => {
+                const data = await api(`/api/projects/${id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify({ cover: null }),
+                });
+                adopt(data.project);
+              })
+            }
+          />
           <label className="field" htmlFor="project-status">
             <span>Status</span>
             <select
@@ -315,39 +348,6 @@ function Editor({ id }) {
             Save project
           </button>
         </form>
-
-        {drawing ? (
-          <img
-            className="cover-preview"
-            src={drawing.src}
-            width={drawing.width}
-            height={drawing.height}
-            alt={drawing.alt}
-          />
-        ) : null}
-        <VideoField
-          label="Cover image"
-          inputId="cover-file"
-          asset={project.cover}
-          empty="No image yet."
-          accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
-          progress={progress?.slot === "cover" ? progress.value : null}
-          disabled={busy}
-          onFile={(file) =>
-            uploadTo("cover", "cover", file, (asset) =>
-              api(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify({ cover: asset }) }),
-            )
-          }
-          onClear={() =>
-            run(async () => {
-              const data = await api(`/api/projects/${id}`, {
-                method: "PATCH",
-                body: JSON.stringify({ cover: null }),
-              });
-              adopt(data.project);
-            })
-          }
-        />
 
         <VideoField
           label="Intro video"

@@ -31,7 +31,8 @@ describe("project editor routing", () => {
     const rewrites = config.rewrites;
     assert.equal(rewrites.length, 2);
     assert.equal(rewrites[0].source, "/api/projects/:path+");
-    assert.equal(rewrites[0].destination, "/api/projects/[...path]?path=:path+");
+    assert.equal(rewrites[0].destination, "/api/projects/[...path]");
+    assert.equal(rewrites[0].destination.includes(":path+"), false);
     assert.equal(rewrites[1].source, "/((?!api/).*)");
     assert.equal(rewrites[1].destination, "/index.html");
     assert.equal(readFileSync("api/projects/[...path].js", "utf8").includes("projectRequestParts"), true);
@@ -106,6 +107,21 @@ describe("project editor routing", () => {
       }),
       [],
     );
+    // Vercel compiles ":path+" inside a query string as a trailing space.
+    assert.deepEqual(
+      projectRequestParts({
+        url: `/api/projects/[...path]?path=${LAWN}%20`,
+        query: { path: `${LAWN} ` },
+      }),
+      [LAWN],
+    );
+    assert.deepEqual(
+      projectRequestParts({
+        url: "/api/projects/[...path]?path=id/steps/step-id%20",
+        query: { path: "id/steps/step-id " },
+      }),
+      ["id", "steps", "step-id"],
+    );
   });
 
   test("an HTML success is an error, and every seeded project is editable", async () => {
@@ -176,6 +192,12 @@ describe("project editor routing", () => {
     assert.match(boundary, /Try again/);
     assert.match(app, /<ErrorBoundary>\s*<Routes \/>\s*<\/ErrorBoundary>/);
     assert.match(editor, /editorProject\(next\)/);
+    const name = editor.indexOf(">Name<");
+    const description = editor.indexOf(">Description<");
+    const image = editor.indexOf('label="Image"');
+    const steps = editor.indexOf("<h2>Steps</h2>");
+    assert.ok(name > -1 && description > name && image > description && steps > image);
+    assert.match(editor, /id="project-image"/);
     assert.match(editor, /Could not open this project\./);
     assert.match(editor, /role="alert"/);
     assert.match(editor, /err\.status === 404/);
