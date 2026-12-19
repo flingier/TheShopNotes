@@ -123,7 +123,18 @@ describe("projects", { concurrency: false }, () => {
     const missing = buildRenderPlan({ intro: null, ending: null, steps: [{ video: null }] });
     assert.equal(missing.ok, false);
     assert.match(missing.missing.join(", "), /intro/);
-    assert.match(missing.missing.join(", "), /ending/);
+    assert.doesNotMatch(missing.missing.join(", "), /ending/);
+
+    const noEnding = buildRenderPlan({
+      intro: { pathname: "projects/p/intro/a.mp4" },
+      ending: null,
+      steps: [{ title: "", subtitle: "", video: { pathname: "projects/p/step/b.mp4" } }],
+    });
+    assert.equal(noEnding.ok, true);
+    assert.deepEqual(
+      noEnding.segments.map((segment) => segment.label),
+      ["intro", "step-1", "end-screen"],
+    );
 
     const plan = buildRenderPlan({
       intro: { pathname: "projects/p/intro/a.mp4" },
