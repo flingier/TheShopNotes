@@ -424,9 +424,10 @@ function Editor({ id }) {
           </div>
         ) : null}
         <VideoField
-          label="Ending video"
+          label="Ending video (optional)"
           inputId="ending-file"
           asset={project.ending}
+          empty="No ending video. The end screen still closes the render."
           progress={progress?.slot === "ending" ? progress.value : null}
           disabled={busy}
           onFile={(file) =>
@@ -582,7 +583,7 @@ function Editor({ id }) {
             {render.stale ? " · sources changed" : ""}
           </p>
         </div>
-        <p className="hint">Queues the intro, each step, and the ending. Mixed sizes and frame rates are normalized.</p>
+        <p className="hint">Queues the intro, each step, the ending video if there is one, and the end screen. Mixed sizes and frame rates are normalized.</p>
         {render.stale ? (
           <p className="form-error" role="status">
             Render again before publishing. The project changed after this cut.
