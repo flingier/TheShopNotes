@@ -550,15 +550,6 @@ a.project-card {
   background: #e7eef6;
 }
 
-.project-card .card-video {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  border-bottom: 1px solid var(--margin);
-  background: #0f1a2e;
-}
-
 .project-copy {
   position: relative;
   flex: 1;
@@ -803,6 +794,28 @@ button.button:disabled {
 
 .modal-sheet h2 {
   font-size: clamp(2.2rem, 5vw, 3rem);
+}
+
+.video-modal {
+  width: min(1040px, calc(100vw - 32px));
+}
+
+.video-modal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.video-modal-sheet h2 {
+  margin-bottom: 18px;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-decoration: underline;
 }
 
 .modal-actions {
