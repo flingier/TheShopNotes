@@ -154,6 +154,33 @@ describe("projects", { concurrency: false }, () => {
     assert.equal(blankRender().status, "idle");
   });
 
+  test("a preview render plan keeps only the steps marked for preview", () => {
+    const project = {
+      intro: { pathname: "projects/p/intro/a.mp4" },
+      ending: null,
+      steps: [
+        { title: "Wings", subtitle: "", preview: true, video: { pathname: "projects/p/step/b.mp4" } },
+        { title: "Skipped", subtitle: "", preview: false, video: null },
+        { title: "", subtitle: "", preview: true, video: { pathname: "projects/p/step/d.mp4" } },
+      ],
+    };
+    const full = buildRenderPlan(project);
+    assert.equal(full.ok, false);
+    assert.match(full.missing.join(", "), /step 2/);
+    const plan = buildRenderPlan(project, { preview: true });
+    assert.equal(plan.ok, true);
+    assert.deepEqual(
+      plan.segments.map((segment) => segment.label),
+      ["intro", "step-1-title", "step-1", "step-3", "end-screen"],
+    );
+    const none = buildRenderPlan(
+      { ...project, steps: project.steps.map((step) => ({ ...step, preview: false })) },
+      { preview: true },
+    );
+    assert.equal(none.ok, false);
+    assert.match(none.missing.join(", "), /marked for preview/);
+  });
+
   test("private projects stay off the public list and anonymous edits are refused", async () => {
     const cookie = await loginCookie();
     const created = await request({
@@ -555,6 +582,123 @@ describe("projects", { concurrency: false }, () => {
     assert.equal(deleted.status, 200);
     const gone = await request({ path: `/api/projects/${id}`, headers: { Cookie: cookie } });
     assert.equal(gone.status, 404);
+  });
+
+  test("a preview render plays on the bench only while the project is Preview", async () => {
+    const cookie = await loginCookie();
+    const json = { "Content-Type": "application/json", Cookie: cookie };
+    const worker = { "Content-Type": "application/json", Authorization: `Bearer ${WORKER}` };
+    const created = await request({
+      method: "POST",
+      path: "/api/projects",
+      headers: json,
+      body: JSON.stringify({ title: "Teaser", status: "preview" }),
+    });
+    const id = created.payload.project.id;
+    assert.equal(created.payload.project.previewRender.status, "idle");
+
+    async function upload(role) {
+      const ticket = await request({
+        method: "POST",
+        path: "/api/upload",
+        headers: json,
+        body: JSON.stringify({ projectId: id, role, filename: `${role}.mp4`, contentType: "video/mp4", size: 4 }),
+      });
+      await request({
+        method: "PUT",
+        path: "/api/local-upload",
+        headers: { Authorization: `Bearer ${ticket.payload.token}`, "Content-Type": "video/mp4", "Content-Length": "4" },
+        body: Buffer.from("clip"),
+      });
+      return { pathname: ticket.payload.pathname, filename: `${role}.mp4`, contentType: "video/mp4" };
+    }
+
+    await request({ method: "PATCH", path: `/api/projects/${id}`, headers: json, body: JSON.stringify({ intro: await upload("intro") }) });
+    const first = await request({ method: "POST", path: `/api/projects/${id}/steps`, headers: json, body: JSON.stringify({ title: "Shown" }) });
+    const second = await request({ method: "POST", path: `/api/projects/${id}/steps`, headers: json, body: JSON.stringify({ title: "Hidden" }) });
+    const [shown, hidden, final] = second.payload.project.steps;
+    assert.equal(shown.preview, false);
+    assert.ok(first.payload.project.steps.length === 2);
+
+    const noneMarked = await request({ method: "POST", path: `/api/projects/${id}/preview-render`, headers: { Cookie: cookie } });
+    assert.equal(noneMarked.status, 400);
+    assert.match(noneMarked.payload.error, /marked for preview/);
+
+    await request({ method: "PATCH", path: `/api/projects/${id}/steps/${shown.id}`, headers: json, body: JSON.stringify({ video: await upload("step") }) });
+    const marked = await request({ method: "PATCH", path: `/api/projects/${id}/steps/${shown.id}`, headers: json, body: JSON.stringify({ preview: true }) });
+    assert.equal(marked.payload.project.steps[0].preview, true);
+    const badFlag = await request({ method: "PATCH", path: `/api/projects/${id}/steps/${shown.id}`, headers: json, body: JSON.stringify({ preview: "yes" }) });
+    assert.equal(badFlag.status, 400);
+    const finalFlag = await request({ method: "PATCH", path: `/api/projects/${id}/steps/${final.id}`, headers: json, body: JSON.stringify({ preview: true }) });
+    assert.equal(finalFlag.status, 400);
+
+    // The final render still needs every step; the preview does not need the unmarked one.
+    const finalRender = await request({ method: "POST", path: `/api/projects/${id}/render`, headers: { Cookie: cookie } });
+    assert.equal(finalRender.status, 400);
+    const anonQueue = await request({ method: "POST", path: `/api/projects/${id}/preview-render` });
+    assert.equal(anonQueue.status, 401);
+    const queued = await request({ method: "POST", path: `/api/projects/${id}/preview-render`, headers: { Cookie: cookie } });
+    assert.equal(queued.status, 200, queued.raw.toString());
+    assert.equal(queued.payload.project.previewRender.status, "queued");
+    assert.equal(queued.payload.project.render.status, "idle");
+    const twice = await request({ method: "POST", path: `/api/projects/${id}/preview-render`, headers: { Cookie: cookie } });
+    assert.equal(twice.status, 409);
+
+    const claim = await request({ method: "POST", path: "/api/worker", headers: worker, body: JSON.stringify({ action: "claim" }) });
+    assert.equal(claim.payload.job.kind, "preview");
+    assert.deepEqual(
+      claim.payload.job.segments.map((segment) => segment.label),
+      ["intro", "step-1-title", "step-1", "end-screen"],
+    );
+    assert.equal(JSON.stringify(claim.payload.job).includes(hidden.id), false);
+
+    const output = await request({
+      method: "PUT",
+      path: `/api/worker-output?projectId=${id}&jobId=${claim.payload.job.jobId}`,
+      headers: { Authorization: `Bearer ${WORKER}`, "Content-Type": "video/mp4" },
+      body: Buffer.from("preview-bytes"),
+    });
+    assert.equal(output.status, 200, output.raw.toString());
+    // The current worker reports a preview job the same way it reports a render.
+    const reported = await request({
+      method: "POST",
+      path: "/api/worker",
+      headers: worker,
+      body: JSON.stringify({
+        action: "report",
+        kind: "preview",
+        projectId: id,
+        jobId: claim.payload.job.jobId,
+        status: "preview",
+        outputPathname: output.payload.pathname,
+        log: "ok",
+      }),
+    });
+    assert.equal(reported.status, 200, reported.raw.toString());
+    assert.equal(reported.payload.ignored, false);
+
+    const admin = await request({ path: `/api/projects/${id}`, headers: { Cookie: cookie } });
+    assert.equal(admin.payload.project.previewRender.status, "done");
+    assert.equal(admin.payload.project.previewRender.outputPathname, output.payload.pathname);
+    assert.equal(admin.payload.project.render.outputPathname, null);
+
+    const bench = await request({ path: "/api/bench" });
+    assert.equal(bench.payload.projects[0].previewVideoPathname, output.payload.pathname);
+    const played = await request({ path: `/api/media?pathname=${encodeURIComponent(output.payload.pathname)}` });
+    assert.equal(played.status, 200);
+    assert.equal(played.raw.toString(), "preview-bytes");
+    const stepVideo = await request({ path: `/api/media?pathname=${encodeURIComponent(admin.payload.project.steps[0].video.pathname)}` });
+    assert.equal(stepVideo.status, 404);
+
+    const unmarked = await request({ method: "PATCH", path: `/api/projects/${id}/steps/${shown.id}`, headers: json, body: JSON.stringify({ preview: false }) });
+    assert.equal(unmarked.payload.project.previewRender.stale, true);
+
+    const opened = await request({ method: "PATCH", path: `/api/projects/${id}`, headers: json, body: JSON.stringify({ status: "public" }) });
+    assert.equal(opened.status, 200);
+    const publicBench = await request({ path: "/api/bench" });
+    assert.equal(publicBench.payload.projects[0].previewVideoPathname, undefined);
+    const hiddenNow = await request({ path: `/api/media?pathname=${encodeURIComponent(output.payload.pathname)}` });
+    assert.equal(hiddenNow.status, 404);
   });
 
   test("the four seeded projects open and save from the editor API", async () => {

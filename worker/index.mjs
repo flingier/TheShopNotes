@@ -169,7 +169,7 @@ async function runRender(job) {
     });
     const pathname = await uploadOutput(job.projectId, job.jobId, result.output);
     await report(job, { status: "preview", outputPathname: pathname, log: result.log });
-    console.log(`[render] preview ready for ${job.projectId}`);
+    console.log(`[render] ${job.kind === "preview" ? "preview cut" : "render"} ready for ${job.projectId}`);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -227,7 +227,7 @@ async function tick() {
   try {
     if (job.kind === "publish") await runPublish(job);
     else if (job.kind === "intro") await runIntro(job);
-    else await runRender(job);
+    else await runRender(job); // "render" and "preview" both render their segments
   } catch (error) {
     const message = error instanceof Error ? error.message : "The job failed.";
     console.error(`[render] ${message.split("\n")[0]}`);
