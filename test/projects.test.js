@@ -690,6 +690,47 @@ describe("projects", { concurrency: false }, () => {
     const stepVideo = await request({ path: `/api/media?pathname=${encodeURIComponent(admin.payload.project.steps[0].video.pathname)}` });
     assert.equal(stepVideo.status, 404);
 
+    // Approve & publish preview: the worker uploads it and adds it to the Preview playlist.
+    const anonPublish = await request({ method: "POST", path: `/api/projects/${id}/preview-publish` });
+    assert.equal(anonPublish.status, 401);
+    const publishing = await request({ method: "POST", path: `/api/projects/${id}/preview-publish`, headers: { Cookie: cookie } });
+    assert.equal(publishing.status, 200, publishing.raw.toString());
+    assert.equal(publishing.payload.project.previewRender.status, "publishing");
+    assert.equal(publishing.payload.project.render.status, "idle");
+    const rerenderBlocked = await request({ method: "POST", path: `/api/projects/${id}/preview-render`, headers: { Cookie: cookie } });
+    assert.equal(rerenderBlocked.status, 409);
+    const publishClaim = await request({ method: "POST", path: "/api/worker", headers: worker, body: JSON.stringify({ action: "claim" }) });
+    assert.equal(publishClaim.payload.job.kind, "preview-publish");
+    assert.equal(publishClaim.payload.job.playlist, "Preview");
+    assert.equal(publishClaim.payload.job.title, "Teaser (preview)");
+    assert.equal(publishClaim.payload.job.outputPathname, output.payload.pathname);
+    const noSecond = await request({ method: "POST", path: "/api/worker", headers: worker, body: JSON.stringify({ action: "claim" }) });
+    assert.equal(noSecond.payload.job, null);
+    const publishedReport = await request({
+      method: "POST",
+      path: "/api/worker",
+      headers: worker,
+      body: JSON.stringify({
+        action: "report",
+        kind: "preview-publish",
+        projectId: id,
+        jobId: publishClaim.payload.job.jobId,
+        status: "published",
+        youtubeVideoId: "prevvid123",
+        youtubeMock: false,
+        log: "Uploaded to YouTube.",
+      }),
+    });
+    assert.equal(publishedReport.status, 200, publishedReport.raw.toString());
+    const afterPublish = await request({ path: `/api/projects/${id}`, headers: { Cookie: cookie } });
+    assert.equal(afterPublish.payload.project.previewRender.status, "published");
+    assert.equal(afterPublish.payload.project.previewRender.youtubeUrl, "https://www.youtube.com/watch?v=prevvid123");
+    assert.equal(afterPublish.payload.project.youtubeVideoId, null);
+    const benchAfter = await request({ path: "/api/bench" });
+    assert.equal(benchAfter.payload.projects[0].previewVideoPathname, output.payload.pathname);
+    const again = await request({ method: "POST", path: `/api/projects/${id}/preview-publish`, headers: { Cookie: cookie } });
+    assert.equal(again.status, 409);
+
     const unmarked = await request({ method: "PATCH", path: `/api/projects/${id}/steps/${shown.id}`, headers: json, body: JSON.stringify({ preview: false }) });
     assert.equal(unmarked.payload.project.previewRender.stale, true);
 
