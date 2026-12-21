@@ -701,7 +701,6 @@ describe("projects", { concurrency: false }, () => {
     assert.equal(rerenderBlocked.status, 409);
     const publishClaim = await request({ method: "POST", path: "/api/worker", headers: worker, body: JSON.stringify({ action: "claim" }) });
     assert.equal(publishClaim.payload.job.kind, "preview-publish");
-    assert.equal(publishClaim.payload.job.playlist, "Preview");
     assert.equal(publishClaim.payload.job.title, "Teaser (preview)");
     assert.equal(publishClaim.payload.job.outputPathname, output.payload.pathname);
     const noSecond = await request({ method: "POST", path: "/api/worker", headers: worker, body: JSON.stringify({ action: "claim" }) });

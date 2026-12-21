@@ -194,6 +194,12 @@ async function runIntro(job) {
   }
 }
 
+// Previews go into a YouTube playlist only when YOUTUBE_PREVIEW_PLAYLIST names one.
+// That needs a refresh token with the youtube scope (npm run youtube-oauth).
+function previewPlaylist() {
+  return (process.env.YOUTUBE_PREVIEW_PLAYLIST || "").trim();
+}
+
 async function runPublish(job) {
   const work = await mkdtemp(join(process.env.WORK_DIR || tmpdir(), "shop-notes-"));
   try {
@@ -204,10 +210,10 @@ async function runPublish(job) {
       title: job.title,
       description: job.description || "From The Shop Notes.",
       size: statSync(file).size,
-      playlist: typeof job.playlist === "string" ? job.playlist : "",
+      playlist: job.kind === "preview-publish" ? previewPlaylist() : "",
     });
     const notes = [published.mock ? "Dry run completed." : "Uploaded to YouTube."];
-    if (published.playlistId) notes.push(`Added to the "${job.playlist}" playlist.`);
+    if (published.playlistId) notes.push(`Added to the "${previewPlaylist()}" playlist.`);
     if (published.warning) notes.push(published.warning);
     await report(job, {
       status: "published",

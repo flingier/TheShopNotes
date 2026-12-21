@@ -715,7 +715,7 @@ function Editor({ id }) {
           </p>
         ) : typeof previewRender.youtubeUrl === "string" && previewRender.youtubeUrl ? (
           <p className="hint">
-            Preview on YouTube, in the Preview playlist:{" "}
+            Preview on YouTube:{" "}
             <a id="preview-youtube-link" className="text-link" href={previewRender.youtubeUrl} target="_blank" rel="noopener noreferrer">
               {previewRender.youtubeUrl}
             </a>
