@@ -47,9 +47,23 @@ function BenchCards() {
         const cover = project.coverPathname
           ? `/api/media?pathname=${encodeURIComponent(project.coverPathname)}`
           : "";
+        const previewVideo =
+          project.status === "preview" && typeof project.previewVideoPathname === "string" && project.previewVideoPathname
+            ? `/api/media?pathname=${encodeURIComponent(project.previewVideoPathname)}`
+            : "";
         return (
           <li key={project.id} className="sheet project-card">
-            {image ? (
+            {previewVideo ? (
+              <video
+                className="card-video"
+                src={previewVideo}
+                poster={image?.src || cover || undefined}
+                controls
+                playsInline
+                preload="metadata"
+                aria-label={`${project.title} preview`}
+              />
+            ) : image ? (
               <img
                 src={image.src}
                 width={image.width}

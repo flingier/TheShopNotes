@@ -108,4 +108,23 @@ describe("bench cards", () => {
     assert.equal(serialized.includes("secretvid1"), false);
     assert.equal(serialized.includes("secret-log"), false);
   });
+
+  test("a preview card carries its finished preview video, and other statuses do not", () => {
+    const doc = {
+      id: "11111111-1111-4111-8111-111111111111",
+      title: "Hull",
+      description: "Preview only.",
+      status: "preview",
+      cover: null,
+      steps: [],
+      render: { status: "idle", outputPathname: "projects/x/render/final.mp4" },
+      previewRender: { status: "done", outputPathname: "projects/x/render/cut.mp4", log: "secret-log" },
+    };
+    const card = toBenchCard(doc);
+    assert.equal(card.previewVideoPathname, "projects/x/render/cut.mp4");
+    assert.equal(JSON.stringify(card).includes("final.mp4"), false);
+    assert.equal(JSON.stringify(card).includes("secret-log"), false);
+    assert.equal(toBenchCard({ ...doc, status: "public" }).previewVideoPathname, undefined);
+    assert.equal(toBenchCard({ ...doc, status: "private" }).previewVideoPathname, undefined);
+  });
 });

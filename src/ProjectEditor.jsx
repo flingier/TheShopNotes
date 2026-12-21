@@ -15,6 +15,13 @@ const INTRO_STATUS = {
   done: "Done",
   failed: "Failed",
 };
+const PREVIEW_STATUS = {
+  idle: "No preview yet",
+  queued: "Preview queued",
+  rendering: "Rendering preview",
+  done: "Preview ready",
+  failed: "Preview failed",
+};
 const STATUS = {
   idle: "Not rendered",
   queued: "Queued",
@@ -166,7 +173,10 @@ function Editor({ id }) {
   }, [id, session.status, session.username]);
 
   useEffect(() => {
-    const watching = ACTIVE.has(project?.render?.status) || INTRO_ACTIVE.has(project?.introJob?.status);
+    const watching =
+      ACTIVE.has(project?.render?.status) ||
+      INTRO_ACTIVE.has(project?.introJob?.status) ||
+      INTRO_ACTIVE.has(project?.previewRender?.status);
     if (!project || !watching) return undefined;
     const timer = setInterval(() => {
       api(`/api/projects/${encodeURIComponent(id)}`)
@@ -174,7 +184,7 @@ function Editor({ id }) {
         .catch(() => {});
     }, 3000);
     return () => clearInterval(timer);
-  }, [id, project?.render?.status, project?.introJob?.status]);
+  }, [id, project?.render?.status, project?.introJob?.status, project?.previewRender?.status]);
 
   async function saveDrafts() {
     let current = saved.current;
@@ -226,8 +236,16 @@ function Editor({ id }) {
   }
 
   const introJob = project?.introJob?.status ? project.introJob : { status: "idle", stale: false, error: "" };
-  const busy = pending || ACTIVE.has(project?.render?.status) || INTRO_ACTIVE.has(introJob.status);
+  const previewRender = project?.previewRender?.status
+    ? project.previewRender
+    : { status: "idle", stale: false, error: "", outputPathname: null };
+  const busy =
+    pending ||
+    ACTIVE.has(project?.render?.status) ||
+    INTRO_ACTIVE.has(introJob.status) ||
+    INTRO_ACTIVE.has(previewRender.status);
   const render = project?.render;
+  const previewCount = steps.filter((step) => !isFinalStep(step) && step.preview === true).length;
   const drawing = editorCoverSrc(project?.cover);
 
   if (!session.username) {
@@ -513,6 +531,25 @@ function Editor({ id }) {
                   }
                 />
               </label>
+              <label className="check-field" htmlFor={`step-preview-${step.id}`}>
+                <input
+                  id={`step-preview-${step.id}`}
+                  type="checkbox"
+                  checked={step.preview === true}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const preview = event.target.checked;
+                    run(async () => {
+                      const data = await api(`/api/projects/${id}/steps/${step.id}`, {
+                        method: "PATCH",
+                        body: JSON.stringify({ preview }),
+                      });
+                      adopt(data.project);
+                    });
+                  }}
+                />
+                <span>Include in preview</span>
+              </label>
               <VideoField
                 label="Step video"
                 inputId={`step-file-${step.id}`}
@@ -584,6 +621,10 @@ function Editor({ id }) {
           </p>
         </div>
         <p className="hint">Queues the intro, each step, the ending video if there is one, and the end screen. Mixed sizes and frame rates are normalized.</p>
+        <p className="hint">
+          Render preview video uses only the steps marked Include in preview ({previewCount} marked), with the same intro and
+          end screen. While the project status is Preview, the finished preview plays on its card on The Bench.
+        </p>
         {render.stale ? (
           <p className="form-error" role="status">
             Render again before publishing. The project changed after this cut.
@@ -610,6 +651,21 @@ function Editor({ id }) {
           >
             Render final video
           </button>
+          <button
+            className="button button-line"
+            id="render-preview"
+            type="button"
+            disabled={busy || previewCount === 0}
+            onClick={() =>
+              run(async () => {
+                await saveDrafts();
+                const data = await api(`/api/projects/${id}/preview-render`, { method: "POST" });
+                adopt(data.project);
+              })
+            }
+          >
+            Render preview video
+          </button>
           {render.status === "preview" && !render.stale ? (
             <button
               className="button button-navy"
@@ -627,6 +683,26 @@ function Editor({ id }) {
             </button>
           ) : null}
         </div>
+        <p id="preview-render-status" className="status-line" aria-live="polite">
+          {PREVIEW_STATUS[previewRender.status] || previewRender.status}
+          {previewRender.stale ? " · steps changed since this preview" : ""}
+        </p>
+        {typeof previewRender.error === "string" && previewRender.error ? (
+          <p className="form-error" role="alert">
+            {previewRender.error}
+          </p>
+        ) : null}
+        {typeof previewRender.outputPathname === "string" && previewRender.outputPathname ? (
+          <div className="frame project-frame">
+            <video
+              id="preview-cut-player"
+              key={previewRender.outputPathname}
+              controls
+              playsInline
+              src={`/api/media?pathname=${encodeURIComponent(previewRender.outputPathname)}`}
+            />
+          </div>
+        ) : null}
         {typeof render.outputPathname === "string" && render.outputPathname ? (
           <div className="frame project-frame">
             <video

@@ -92,6 +92,8 @@ Each step can have a title and a subtitle. Those become a generated title card. 
 
 **Generate intro video** on the project editor queues an intro job. The worker builds a 5 second, 1920×1080, silent H.264 opener. The opening is the logo on the navy field and is the same for every project. The ending is that project's cover drawing with its name underneath. When the job is done, the file is saved as the intro video, replacing whatever was there, and the editor plays it. The signed-in admin is the only one who can queue it.
 
+**Preview videos.** Each step has an **Include in preview** checkbox. **Render preview video**, next to **Render final video**, renders the intro, only the checked steps (with their title cards), the ending video if there is one, and the end screen. It needs videos only for the checked steps, and it is kept separately from the final render, so it never replaces the cut waiting for approval. While a project's status is **Preview**, its Bench card plays the finished preview video (the cover is the poster), and `/api/media` serves that one file to visitors. Switching the project to Public or Private takes the video off the Bench. Changing the checked steps marks the preview as out of date until it is rendered again. The worker treats a preview job like a render job, so the home server needs no update for it.
+
 The owner clicks **Render final video**, previews the cut on the project, then **Approve & publish**. The home-server worker uploads that file to the YouTube channel. The YouTube id and URL are stored on the project. The public page embeds the video after a real upload. A mocked upload is shown to the admin and is not embedded publicly.
 
 ### What to provision
