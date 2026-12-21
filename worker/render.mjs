@@ -2,7 +2,9 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { titleCardSeconds } from "../lib/render-plan.js";
+import { layoutTitleCard } from "./title-card.mjs";
 
 export function ffmpegBin() {
   return process.env.FFMPEG_PATH || "ffmpeg";
@@ -57,15 +59,19 @@ function filterPath(filePath) {
   return filePath.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
 }
 
+const bundledFonts = join(dirname(fileURLToPath(import.meta.url)), "fonts");
+
 export function findFont(kind) {
   const fromEnv = kind === "subtitle" ? process.env.SUBTITLE_FONT_FILE : process.env.FONT_FILE;
   const preferred =
     kind === "subtitle"
       ? [
-          "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-          "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+          join(bundledFonts, "Barlow-Regular.ttf"),
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+          "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
         ]
       : [
+          join(bundledFonts, "BarlowCondensed-Bold.ttf"),
           "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
           "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
         ];
@@ -75,27 +81,23 @@ export function findFont(kind) {
   return null;
 }
 
-function oneLine(value) {
-  return String(value || "").replace(/\s+/g, " ").trim();
-}
-
 async function writeTitle(segment, dest, seconds) {
   const font = findFont("title");
-  const subtitleFont = findFont("subtitle") || font;
+  const descriptionFont = findFont("subtitle") || font;
   if (!font) throw new Error("No font was found for title cards. Set FONT_FILE.");
-  const titleFile = join(dirname(dest), `${segment.label}-title.txt`);
-  await writeFile(titleFile, oneLine(segment.title));
-  const filters = [
-    `drawtext=fontfile='${filterPath(font)}':textfile='${filterPath(titleFile)}':expansion=none:fontsize=${oneLine(segment.title).length > 40 ? 48 : 72}:fontcolor=0xF4EFE4:x=(w-text_w)/2:y=(h-text_h)/2-50`,
-    "drawbox=x=(w-420)/2:y=(h/2)+20:w=420:h=6:color=0xE0A33A:t=fill",
-  ];
-  if (oneLine(segment.subtitle)) {
-    const subtitleFile = join(dirname(dest), `${segment.label}-sub.txt`);
-    await writeFile(subtitleFile, oneLine(segment.subtitle));
+  const layout = layoutTitleCard({ title: segment.title, description: segment.subtitle });
+  const filters = [];
+  for (let index = 0; index < layout.lines.length; index += 1) {
+    const line = layout.lines[index];
+    const file = join(dirname(dest), `${segment.label}-line-${index}.txt`);
+    await writeFile(file, line.text);
+    const fontFile = line.role === "title" ? font : descriptionFont;
     filters.push(
-      `drawtext=fontfile='${filterPath(subtitleFont)}':textfile='${filterPath(subtitleFile)}':expansion=none:fontsize=36:fontcolor=0xF4EFE4:x=(w-text_w)/2:y=(h/2)+48`,
+      `drawtext=fontfile='${filterPath(fontFile)}':textfile='${filterPath(file)}':expansion=none:fontsize=${line.size}:fontcolor=0xF4EFE4:x=(w-text_w)/2:y=${line.y}`,
     );
   }
+  const { rule } = layout;
+  filters.push(`drawbox=x=(iw-${rule.width})/2:y=${rule.y}:w=${rule.width}:h=${rule.height}:color=0xE0A33A:t=fill`);
   filters.push("format=yuv420p");
   await runProcess(ffmpegBin(), [
     "-y",

@@ -485,7 +485,8 @@ function Editor({ id }) {
           </button>
         </div>
         <p className="hint">
-          A step with a title gets a title card before its video. Leave the title blank to cut straight to the video.
+          A step with a title gets a title card before its video: the title in bold, then the description wrapped over
+          as many lines as it needs. Leave both blank to cut straight to the video.
           Final step stays last and is the end screen.
         </p>
         <ol className="steps">
@@ -516,7 +517,7 @@ function Editor({ id }) {
               ) : (
                 <>
               <label className="field" htmlFor={`step-subtitle-${step.id}`}>
-                <span>Subtitle</span>
+                <span>Description</span>
                 <textarea
                   id={`step-subtitle-${step.id}`}
                   maxLength={500}
