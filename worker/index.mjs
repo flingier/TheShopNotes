@@ -166,6 +166,7 @@ async function runRender(job) {
         return dest;
       },
       resolveEndScreen: () => renderEndScreen(),
+      previewRibbon: job.kind === "preview",
     });
     const pathname = await uploadOutput(job.projectId, job.jobId, result.output);
     await report(job, { status: "preview", outputPathname: pathname, log: result.log });

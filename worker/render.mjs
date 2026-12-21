@@ -2,7 +2,9 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { titleCardSeconds } from "../lib/render-plan.js";
+import { layoutTitleCard } from "./title-card.mjs";
 
 export function ffmpegBin() {
   return process.env.FFMPEG_PATH || "ffmpeg";
@@ -57,15 +59,19 @@ function filterPath(filePath) {
   return filePath.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
 }
 
+const bundledFonts = join(dirname(fileURLToPath(import.meta.url)), "fonts");
+
 export function findFont(kind) {
   const fromEnv = kind === "subtitle" ? process.env.SUBTITLE_FONT_FILE : process.env.FONT_FILE;
   const preferred =
     kind === "subtitle"
       ? [
-          "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-          "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+          join(bundledFonts, "Barlow-Regular.ttf"),
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+          "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
         ]
       : [
+          join(bundledFonts, "BarlowCondensed-Bold.ttf"),
           "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
           "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
         ];
@@ -75,28 +81,56 @@ export function findFont(kind) {
   return null;
 }
 
-function oneLine(value) {
-  return String(value || "").replace(/\s+/g, " ").trim();
+// Preview renders carry a red "PREVIEW" ribbon across the top-right corner of
+// every frame. It is drawn once as a transparent PNG and overlaid on each
+// segment while that segment is encoded anyway, so the final join stays a copy.
+export const RIBBON_INSET = 140;
+
+export async function writePreviewRibbon(workDir) {
+  const font = findFont("title");
+  if (!font) throw new Error("No font was found for the preview ribbon. Set FONT_FILE.");
+  const label = join(workDir, "ribbon.txt");
+  await writeFile(label, "PREVIEW");
+  const dest = join(workDir, "ribbon.png");
+  await runProcess(ffmpegBin(), [
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=0xC8102E:s=640x80,format=rgba",
+    "-vf",
+    `drawtext=fontfile='${filterPath(font)}':textfile='${filterPath(label)}':expansion=none:fontsize=54:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2,rotate=PI/4:ow=hypot(iw\\,ih):oh=ow:c=none`,
+    "-frames:v",
+    "1",
+    dest,
+  ]);
+  return dest;
 }
 
-async function writeTitle(segment, dest, seconds) {
+function ribbonOverlay(input, output) {
+  return `${input}[ribbon]overlay=x=W-${RIBBON_INSET}-overlay_w/2:y=${RIBBON_INSET}-overlay_h/2:eof_action=repeat${output}`;
+}
+
+async function writeTitle(segment, dest, seconds, ribbon = null) {
   const font = findFont("title");
-  const subtitleFont = findFont("subtitle") || font;
+  const descriptionFont = findFont("subtitle") || font;
   if (!font) throw new Error("No font was found for title cards. Set FONT_FILE.");
-  const titleFile = join(dirname(dest), `${segment.label}-title.txt`);
-  await writeFile(titleFile, oneLine(segment.title));
-  const filters = [
-    `drawtext=fontfile='${filterPath(font)}':textfile='${filterPath(titleFile)}':expansion=none:fontsize=${oneLine(segment.title).length > 40 ? 48 : 72}:fontcolor=0xF4EFE4:x=(w-text_w)/2:y=(h-text_h)/2-50`,
-    "drawbox=x=(w-420)/2:y=(h/2)+20:w=420:h=6:color=0xE0A33A:t=fill",
-  ];
-  if (oneLine(segment.subtitle)) {
-    const subtitleFile = join(dirname(dest), `${segment.label}-sub.txt`);
-    await writeFile(subtitleFile, oneLine(segment.subtitle));
+  const layout = layoutTitleCard({ title: segment.title, description: segment.subtitle });
+  const filters = [];
+  for (let index = 0; index < layout.lines.length; index += 1) {
+    const line = layout.lines[index];
+    const file = join(dirname(dest), `${segment.label}-line-${index}.txt`);
+    await writeFile(file, line.text);
+    const fontFile = line.role === "title" ? font : descriptionFont;
     filters.push(
-      `drawtext=fontfile='${filterPath(subtitleFont)}':textfile='${filterPath(subtitleFile)}':expansion=none:fontsize=36:fontcolor=0xF4EFE4:x=(w-text_w)/2:y=(h/2)+48`,
+      `drawtext=fontfile='${filterPath(fontFile)}':textfile='${filterPath(file)}':expansion=none:fontsize=${line.size}:fontcolor=0xF4EFE4:x=(w-text_w)/2:y=${line.y}`,
     );
   }
-  filters.push("format=yuv420p");
+  const { rule } = layout;
+  filters.push(`drawbox=x=(iw-${rule.width})/2:y=${rule.y}:w=${rule.width}:h=${rule.height}:color=0xE0A33A:t=fill`);
+  const graph = ribbon
+    ? `[0:v]${filters.join(",")}[card];[2:v]format=rgba[ribbon];${ribbonOverlay("[card]", ",format=yuv420p[v]")}`
+    : `[0:v]${filters.join(",")},format=yuv420p[v]`;
   await runProcess(ffmpegBin(), [
     "-y",
     "-f",
@@ -107,8 +141,9 @@ async function writeTitle(segment, dest, seconds) {
     "lavfi",
     "-i",
     "anullsrc=channel_layout=stereo:sample_rate=48000",
+    ...(ribbon ? ["-i", ribbon] : []),
     "-filter_complex",
-    `[0:v]${filters.join(",")}[v]`,
+    graph,
     "-map",
     "[v]",
     "-map",
@@ -140,7 +175,7 @@ async function writeTitle(segment, dest, seconds) {
   ]);
 }
 
-async function normalizeVideo(source, dest) {
+async function normalizeVideo(source, dest, ribbon = null) {
   const info = await probe(source);
   const probed = Number(info.format?.duration);
   const duration = Number.isFinite(probed) && probed > 0 ? probed : 1;
@@ -152,9 +187,15 @@ async function normalizeVideo(source, dest) {
   if (!hasAudio) {
     args.push("-f", "lavfi", "-t", String(duration), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
   }
+  let video = `[0:v]${videoFilter}[v]`;
+  if (ribbon) {
+    const ribbonIndex = hasAudio ? 1 : 2;
+    args.push("-i", ribbon);
+    video = `[0:v]${videoFilter}[base];[${ribbonIndex}:v]format=rgba[ribbon];${ribbonOverlay("[base]", ",format=yuv420p,setsar=1[v]")}`;
+  }
   args.push(
     "-filter_complex",
-    `[0:v]${videoFilter}[v];${audioRef}aformat=sample_fmts=fltp:channel_layouts=stereo,aresample=48000,apad[a]`,
+    `${video};${audioRef}aformat=sample_fmts=fltp:channel_layouts=stereo,aresample=48000,apad[a]`,
     "-map",
     "[v]",
     "-map",
@@ -186,27 +227,36 @@ async function normalizeVideo(source, dest) {
   await runProcess(ffmpegBin(), args);
 }
 
-export async function renderSegments({ segments, resolveVideo, resolveEndScreen, workDir, seconds = titleCardSeconds() }) {
+export async function renderSegments({
+  segments,
+  resolveVideo,
+  resolveEndScreen,
+  workDir,
+  seconds = titleCardSeconds(),
+  previewRibbon = false,
+}) {
   if (!Array.isArray(segments) || segments.length < 2) {
     throw new Error("The render plan is missing its intro or ending.");
   }
   await mkdir(workDir, { recursive: true });
   const parts = [];
   const notes = [];
+  const ribbon = previewRibbon ? await writePreviewRibbon(workDir) : null;
+  if (ribbon) notes.push("preview ribbon on every frame");
   for (let index = 0; index < segments.length; index += 1) {
     const segment = segments[index];
     const dest = join(workDir, `seg-${String(index).padStart(3, "0")}.ts`);
     if (segment.type === "title") {
-      await writeTitle(segment, dest, seconds);
+      await writeTitle(segment, dest, seconds, ribbon);
       notes.push(`title card: ${segment.title}`);
     } else if (segment.type === "video" && segment.pathname) {
       const source = await resolveVideo(segment.pathname, index);
-      await normalizeVideo(source, dest);
+      await normalizeVideo(source, dest, ribbon);
       notes.push(`video: ${segment.label || segment.pathname}`);
     } else if (segment.type === "endscreen") {
       if (typeof resolveEndScreen !== "function") throw new Error("The end screen is not available.");
       const source = await resolveEndScreen();
-      await normalizeVideo(source, dest);
+      await normalizeVideo(source, dest, ribbon);
       notes.push("end screen");
     } else {
       throw new Error("The render plan has a segment without a video.");
