@@ -30,3 +30,34 @@ test("a short card is centred and has no description lines when none is given", 
   assert.equal(lines[0].size, 120);
   assert.ok(Math.abs(lines[0].y + (rule.y + rule.height - lines[0].y) / 2 - 540) < 30);
 });
+
+test("preview renders carry the red ribbon in the top-right corner, final renders do not", { timeout: 120000 }, async (t) => {
+  const { spawnSync } = await import("node:child_process");
+  if (spawnSync("ffmpeg", ["-version"]).status !== 0) {
+    t.skip("ffmpeg is not installed");
+    return;
+  }
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { renderSegments } = await import("../worker/render.mjs");
+  const root = mkdtempSync(join(tmpdir(), "shop-notes-ribbon-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const segments = [
+    { type: "title", title: "One", subtitle: "", label: "a" },
+    { type: "title", title: "Two", subtitle: "", label: "b" },
+  ];
+  // Sample a pixel on the ribbon's centre line, near the top-right corner.
+  function corner(file) {
+    const out = spawnSync("ffmpeg", [
+      "-v", "error", "-ss", "0.5", "-i", file, "-vf", "crop=2:2:1660:20", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+    ]);
+    return [...out.stdout];
+  }
+  const preview = await renderSegments({ segments, workDir: join(root, "p"), seconds: 1, previewRibbon: true });
+  const final = await renderSegments({ segments, workDir: join(root, "f"), seconds: 1 });
+  const [pr, pg, pb] = corner(preview.output);
+  const [fr, , fb] = corner(final.output);
+  assert.ok(pr > 150 && pg < 80 && pb < 90, `expected red, got ${pr},${pg},${pb}`);
+  assert.ok(fr < 60 && fb > fr, `expected navy, got ${fr},${fb}`);
+});
