@@ -15,9 +15,18 @@ function privacy() {
   return "public";
 }
 
-export async function publishToYouTube({ filePath, title, description, size }) {
+// Uploads the file. With a playlist name, the video is then added to the channel's
+// playlist of that title, which is created if the channel has none. A playlist
+// failure does not undo the upload: it comes back as `warning` so the video id
+// is still saved and the upload is not repeated.
+export async function publishToYouTube({ filePath, title, description, size, playlist = "" }) {
   if ((process.env.YOUTUBE_MOCK || "").trim() === "1") {
-    return { videoId: `mock${randomBytes(4).toString("hex")}`, mock: true };
+    return {
+      videoId: `mock${randomBytes(4).toString("hex")}`,
+      mock: true,
+      playlistId: playlist ? "mockplaylist" : null,
+      warning: "",
+    };
   }
   const clientId = required("YOUTUBE_CLIENT_ID");
   const clientSecret = required("YOUTUBE_CLIENT_SECRET");
@@ -30,7 +39,73 @@ export async function publishToYouTube({ filePath, title, description, size }) {
     size,
   });
   const videoId = await uploadChunks(uploadUrl, filePath, size);
-  return { videoId, mock: false };
+  if (!playlist) return { videoId, mock: false, playlistId: null, warning: "" };
+  try {
+    const playlistId = await ensurePlaylist(accessToken, playlist);
+    await addToPlaylist(accessToken, playlistId, videoId);
+    return { videoId, mock: false, playlistId, warning: "" };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "unknown error";
+    return {
+      videoId,
+      mock: false,
+      playlistId: null,
+      warning: `Uploaded, but not added to the "${playlist}" playlist: ${reason}`,
+    };
+  }
+}
+
+async function youtubeApi(accessToken, path, { method = "GET", body } = {}) {
+  const response = await fetch(`https://www.googleapis.com/youtube/v3/${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      ...(body ? { "Content-Type": "application/json; charset=utf-8" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 403) {
+    throw new Error("YouTube refused playlist access. Run npm run youtube-oauth again to grant it.");
+  }
+  if (!response.ok) throw new Error(`YouTube playlist request failed (${response.status}).`);
+  return data;
+}
+
+export async function findPlaylist(accessToken, name) {
+  const wanted = name.trim().toLowerCase();
+  let pageToken = "";
+  for (let page = 0; page < 20; page += 1) {
+    const query = new URLSearchParams({ part: "snippet", mine: "true", maxResults: "50" });
+    if (pageToken) query.set("pageToken", pageToken);
+    const data = await youtubeApi(accessToken, `playlists?${query}`);
+    const match = (data.items || []).find((item) => String(item.snippet?.title || "").trim().toLowerCase() === wanted);
+    if (match) return match.id;
+    pageToken = data.nextPageToken || "";
+    if (!pageToken) return null;
+  }
+  return null;
+}
+
+async function ensurePlaylist(accessToken, name) {
+  const existing = await findPlaylist(accessToken, name);
+  if (existing) return existing;
+  const created = await youtubeApi(accessToken, "playlists?part=snippet,status", {
+    method: "POST",
+    body: {
+      snippet: { title: name, description: "Preview cuts from The Shop Notes." },
+      status: { privacyStatus: privacy() },
+    },
+  });
+  if (!created.id) throw new Error("YouTube did not create the playlist.");
+  return created.id;
+}
+
+async function addToPlaylist(accessToken, playlistId, videoId) {
+  await youtubeApi(accessToken, "playlistItems?part=snippet", {
+    method: "POST",
+    body: { snippet: { playlistId, resourceId: { kind: "youtube#video", videoId } } },
+  });
 }
 
 async function refreshAccessToken({ clientId, clientSecret, refreshToken }) {

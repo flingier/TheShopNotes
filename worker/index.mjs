@@ -204,14 +204,20 @@ async function runPublish(job) {
       title: job.title,
       description: job.description || "From The Shop Notes.",
       size: statSync(file).size,
+      playlist: typeof job.playlist === "string" ? job.playlist : "",
     });
+    const notes = [published.mock ? "Dry run completed." : "Uploaded to YouTube."];
+    if (published.playlistId) notes.push(`Added to the "${job.playlist}" playlist.`);
+    if (published.warning) notes.push(published.warning);
     await report(job, {
       status: "published",
       youtubeVideoId: published.videoId,
       youtubeMock: published.mock,
-      log: published.mock ? "Dry run completed." : "Uploaded to YouTube.",
+      warning: published.warning || "",
+      log: notes.join("\n"),
     });
-    console.log(`[render] published ${job.projectId}${published.mock ? " (mock)" : ""}`);
+    if (published.warning) console.error(`[render] ${published.warning}`);
+    console.log(`[render] published ${job.kind === "preview-publish" ? "preview " : ""}${job.projectId}${published.mock ? " (mock)" : ""}`);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -226,7 +232,7 @@ async function tick() {
   if (!job) return false;
   console.log(`[render] claimed ${job.kind} for ${job.projectId}`);
   try {
-    if (job.kind === "publish") await runPublish(job);
+    if (job.kind === "publish" || job.kind === "preview-publish") await runPublish(job);
     else if (job.kind === "intro") await runIntro(job);
     else await runRender(job); // "render" and "preview" both render their segments
   } catch (error) {

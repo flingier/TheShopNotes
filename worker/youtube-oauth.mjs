@@ -21,7 +21,8 @@ const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
 auth.searchParams.set("client_id", clientId);
 auth.searchParams.set("redirect_uri", redirect);
 auth.searchParams.set("response_type", "code");
-auth.searchParams.set("scope", "https://www.googleapis.com/auth/youtube.upload");
+// youtube.upload uploads videos; youtube lets the worker find and fill the "Preview" playlist.
+auth.searchParams.set("scope", "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube");
 auth.searchParams.set("access_type", "offline");
 auth.searchParams.set("prompt", "consent");
 auth.searchParams.set("state", state);

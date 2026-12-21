@@ -21,7 +21,10 @@ const PREVIEW_STATUS = {
   rendering: "Rendering preview",
   done: "Preview ready",
   failed: "Preview failed",
+  publishing: "Publishing preview to YouTube",
+  published: "Preview published",
 };
+const PREVIEW_ACTIVE = new Set(["queued", "rendering", "publishing"]);
 const STATUS = {
   idle: "Not rendered",
   queued: "Queued",
@@ -176,7 +179,7 @@ function Editor({ id }) {
     const watching =
       ACTIVE.has(project?.render?.status) ||
       INTRO_ACTIVE.has(project?.introJob?.status) ||
-      INTRO_ACTIVE.has(project?.previewRender?.status);
+      PREVIEW_ACTIVE.has(project?.previewRender?.status);
     if (!project || !watching) return undefined;
     const timer = setInterval(() => {
       api(`/api/projects/${encodeURIComponent(id)}`)
@@ -243,7 +246,7 @@ function Editor({ id }) {
     pending ||
     ACTIVE.has(project?.render?.status) ||
     INTRO_ACTIVE.has(introJob.status) ||
-    INTRO_ACTIVE.has(previewRender.status);
+    PREVIEW_ACTIVE.has(previewRender.status);
   const render = project?.render;
   const previewCount = steps.filter((step) => !isFinalStep(step) && step.preview === true).length;
   const drawing = editorCoverSrc(project?.cover);
@@ -688,6 +691,36 @@ function Editor({ id }) {
           {PREVIEW_STATUS[previewRender.status] || previewRender.status}
           {previewRender.stale ? " · steps changed since this preview" : ""}
         </p>
+        {previewRender.status === "done" && !previewRender.stale ? (
+          <div className="actions">
+            <button
+              className="button button-navy"
+              id="publish-preview"
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  const data = await api(`/api/projects/${id}/preview-publish`, { method: "POST" });
+                  adopt(data.project);
+                })
+              }
+            >
+              Approve & publish preview
+            </button>
+          </div>
+        ) : null}
+        {previewRender.youtubeMock ? (
+          <p className="hint" id="preview-youtube-link">
+            YouTube upload of the preview was mocked. Nothing was sent to the channel.
+          </p>
+        ) : typeof previewRender.youtubeUrl === "string" && previewRender.youtubeUrl ? (
+          <p className="hint">
+            Preview on YouTube, in the Preview playlist:{" "}
+            <a id="preview-youtube-link" className="text-link" href={previewRender.youtubeUrl} target="_blank" rel="noopener noreferrer">
+              {previewRender.youtubeUrl}
+            </a>
+          </p>
+        ) : null}
         {typeof previewRender.error === "string" && previewRender.error ? (
           <p className="form-error" role="alert">
             {previewRender.error}
