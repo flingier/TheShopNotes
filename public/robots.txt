@@ -1,0 +1,8 @@
+User-agent: *
+Disallow: /admin
+Disallow: /login
+Disallow: /profile
+Disallow: /password-hash
+Disallow: /api/
+
+Sitemap: https://theshopnotes.com/sitemap.xml

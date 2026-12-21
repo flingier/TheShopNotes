@@ -29,12 +29,14 @@ describe("project editor routing", () => {
   test("deep project API paths are rewritten to the catch-all before the SPA fallback", () => {
     const config = JSON.parse(readFileSync("vercel.json", "utf8"));
     const rewrites = config.rewrites;
-    assert.equal(rewrites.length, 2);
+    assert.equal(rewrites.length, 3);
     assert.equal(rewrites[0].source, "/api/projects/:path+");
     assert.equal(rewrites[0].destination, "/api/projects/[...path]");
     assert.equal(rewrites[0].destination.includes(":path+"), false);
-    assert.equal(rewrites[1].source, "/((?!api/).*)");
-    assert.equal(rewrites[1].destination, "/index.html");
+    assert.equal(rewrites[1].source, "/sitemap.xml");
+    assert.equal(rewrites[1].destination, "/api/sitemap");
+    assert.equal(rewrites[2].source, "/((?!api/).*)");
+    assert.equal(rewrites[2].destination, "/index.html");
     assert.equal(readFileSync("api/projects/[...path].js", "utf8").includes("projectRequestParts"), true);
 
     function route(pathname) {
