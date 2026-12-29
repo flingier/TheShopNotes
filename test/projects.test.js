@@ -860,6 +860,31 @@ describe("projects", { concurrency: false }, () => {
     await new Promise((resolve) => child.once("exit", resolve));
   });
 
+  test("the worker stops promptly while it waits for the next check", async () => {
+    const env = {
+      ...process.env,
+      SITE_URL: `http://127.0.0.1:${port}`,
+      WORKER_TOKEN: WORKER,
+      YOUTUBE_MOCK: "1",
+    };
+    delete env.POLL_INTERVAL_MS;
+    const child = spawn(process.execPath, ["worker/index.mjs"], {
+      cwd: process.cwd(),
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const exited = new Promise((resolve) => child.once("exit", (code) => resolve(code)));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(child.exitCode, null);
+    child.kill("SIGTERM");
+    const code = await Promise.race([
+      exited,
+      new Promise((resolve) => setTimeout(() => resolve("still running"), 3000)),
+    ]);
+    if (code === "still running") child.kill("SIGKILL");
+    assert.equal(code, 0);
+  });
+
   test("client source does not mention worker or blob secrets", () => {
     const combined = readdirSync("src")
       .map((name) => readFileSync(join("src", name), "utf8"))

@@ -166,6 +166,8 @@ sudo systemctl status shop-notes-render.service
 journalctl -u shop-notes-render.service -f
 ```
 
+The worker checks for jobs once an hour, so a queued render, intro, or publish can wait up to an hour to start. Once it finds one, it works through the whole queue before waiting again. `POLL_INTERVAL_MS` in `/etc/shop-notes-worker.env` sets the wait and overrides the default. To check right away, run `sudo systemctl restart shop-notes-render.service`. If a render is running, the restart waits for it to finish.
+
 The unit waits up to 6 hours on stop so a render can finish. Logs go to the journal. A job left in `rendering` or `publishing` for `RENDER_STALE_MS` can be claimed again after a crash.
 
 Docker, from the repo root, is the same process:

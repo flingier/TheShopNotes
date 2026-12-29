@@ -14,10 +14,13 @@ import { publishToYouTube } from "./youtube.mjs";
 loadLocalEnv();
 
 const once = process.argv.includes("--once");
+const HOUR_MS = 60 * 60 * 1000;
 let stop = false;
+let wake = null;
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.on(signal, () => {
     stop = true;
+    wake?.();
   });
 }
 
@@ -259,6 +262,17 @@ function sleep(ms) {
   });
 }
 
+// The wait between checks can be an hour, so a stop signal has to end it early.
+function idle(ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    wake = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+}
+
 async function main() {
   const origin = siteUrl();
   workerToken();
@@ -267,7 +281,7 @@ async function main() {
     const worked = await tick();
     if (once) return;
     if (stop) return;
-    await sleep(worked ? 500 : Number(process.env.POLL_INTERVAL_MS || 5000));
+    await idle(worked ? 500 : Number(process.env.POLL_INTERVAL_MS || HOUR_MS));
   } while (!stop);
 }
 
